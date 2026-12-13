@@ -67,8 +67,11 @@ fun UnitGrammarScreen(link: UnitGrammarLink) {
         Box(Modifier.weight(1f)) {
             AsyncContent(link.unit, load = { store.unit(link.unit) }) { unit ->
                 if (unit is SceneUnit) {
-                    PinnedPictureLayout(maxShare = 0.3f, picture = { PaintingView(unit.img, modifier = Modifier.fillMaxSize()) }) {
-                        Box(Modifier.padding(16.dp)) { UnitGrammarView(unit) }
+                    val pointer = remember(unit.id) { ScenePointer() }
+                    CompositionLocalProvider(LocalScenePointer provides pointer) {
+                        PinnedPictureLayout(maxShare = 0.34f, picture = { GrammarStage(unit, Modifier.fillMaxSize()) }) {
+                            Box(Modifier.padding(16.dp)) { UnitGrammarView(unit) }
+                        }
                     }
                 } else {
                     EmptyNote(T("This lesson is not ready yet."))
@@ -76,6 +79,64 @@ fun UnitGrammarScreen(link: UnitGrammarLink) {
             }
         }
     }
+}
+
+/// The thing of a scene that the grammar points at: the picture at the top zooms to it.
+class ScenePointer {
+    var item by mutableStateOf<SceneItem?>(null)
+}
+
+val LocalScenePointer = staticCompositionLocalOf<ScenePointer?> { null }
+
+/// How far the stage zooms in: about as close as a close-up, never so close that it blurs.
+fun stageZoom(item: SceneItem): Double = (0.5 / (item.zoom ?: 0.2)).coerceIn(1.8, 3.2)
+
+/// The scene at the top of its grammar. Tapping an example or a close-up zooms it to that thing, with
+/// a ring on it and its name; the button in the corner shows the whole picture again.
+@Composable
+fun GrammarStage(scene: SceneUnit, modifier: Modifier = Modifier) {
+    val store = LocalCourseStore.current
+    val pointer = LocalScenePointer.current
+    val item = pointer?.item
+    val spec = androidx.compose.animation.core.tween<Float>(550)
+    val x by androidx.compose.animation.core.animateFloatAsState((item?.x ?: 50.0).toFloat(), spec)
+    val y by androidx.compose.animation.core.animateFloatAsState((item?.y ?: 50.0).toFloat(), spec)
+    val z by androidx.compose.animation.core.animateFloatAsState((item?.let(::stageZoom) ?: 1.0).toFloat(), spec)
+    Box(modifier) {
+        PaintingView(scene.img, Focus(x.toDouble(), y.toDouble(), z.toDouble()), Modifier.matchParentSize(), ring = item != null)
+        if (item != null) {
+            val shape = RoundedCornerShape(12.dp)
+            Column(
+                Modifier.align(Alignment.BottomStart).padding(10.dp).clip(shape).background(Theme.card.copy(alpha = 0.92f))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Text(item.w, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Theme.ink)
+                Text(item.t(store.lang), style = Type.caption, color = Theme.inkSoft)
+            }
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(10.dp).size(36.dp).clip(CircleShape)
+                    .background(Theme.card.copy(alpha = 0.92f))
+                    .tappable(label = T("Show the whole picture")) { pointer.item = null },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(symbol("arrow.down.right.and.arrow.up.left"), null, tint = Theme.ink, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+/// The scene word an example names ("To jest fontanna." names fontanna), to point at it.
+fun SceneUnit.item(text: String): SceneItem? {
+    val words = " " + text.lowercase().split(Regex("[^\\p{L}]+")).filter { it.isNotEmpty() }.joinToString(" ") + " "
+    return items.sortedByDescending { it.w.length }.firstOrNull { words.contains(" " + it.w.lowercase() + " ") }
+}
+
+/// Up to `count` single words of this scene that pass `keep`, the `prefer` ones first, so each scene's
+/// rules show things from its own picture.
+fun SceneUnit.words(count: Int, prefer: List<String> = emptyList(), keep: (SceneItem) -> Boolean): List<SceneItem> {
+    val fit = items.filter { ' ' !in it.w && keep(it) }
+    val first = prefer.mapNotNull { p -> fit.firstOrNull { it.w == p } }
+    return (first + fit.filter { it !in first }).take(count)
 }
 
 /// The grammar lab of a picture scene, as on the website's scene page: rules with examples to hear,
@@ -125,7 +186,7 @@ fun UnitGrammarView(scene: SceneUnit) {
             QuizView(current, tone = scene.level.tone) { progress.finishGrammar(scene.id) }
         } else {
             when (scene.grammar) {
-                "numbers" -> CountingLab(nouns, ::practice)
+                "numbers" -> CountingLab(scene, nouns, ::practice)
                 "gender" -> GenderLab(scene, ::practice)
                 else -> WhatIsLab(scene, ::practice)
             }
@@ -138,7 +199,7 @@ fun UnitGrammarView(scene: SceneUnit) {
 /// A grammar rule: its number, a title, a line about it and examples to tap and hear.
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun RuleCard(number: Int, title: String, note: String? = null, examples: List<String>, gender: String? = null) {
+fun RuleCard(number: Int, title: String, note: String? = null, examples: List<String>, gender: String? = null, scene: SceneUnit? = null) {
     Column(Modifier.fillMaxWidth().card(padding = 16.dp, radius = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(T("Rule {num}", mapOf("num" to number)).uppercase(), fontSize = 12.sp, fontWeight = FontWeight.Black, color = Theme.accent)
         Text(title, style = display(19.sp, FontWeight.Bold), color = Theme.ink)
@@ -148,15 +209,16 @@ fun RuleCard(number: Int, title: String, note: String? = null, examples: List<St
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.padding(top = 2.dp),
         ) {
-            for (example in examples) ExampleChip(example, gender)
+            for (example in examples) ExampleChip(example, gender, scene?.item(example))
         }
     }
 }
 
 /// An example to tap and hear, coloured by gender when it has one.
 @Composable
-fun ExampleChip(text: String, gender: String? = null) {
+fun ExampleChip(text: String, gender: String? = null, item: SceneItem? = null) {
     val store = LocalCourseStore.current
+    val pointer = LocalScenePointer.current
     val tone = gender?.let { store.role(it)?.composeColor } ?: Theme.ink
     val hint = T("Listen")
     Row(
@@ -165,7 +227,10 @@ fun ExampleChip(text: String, gender: String? = null) {
         modifier = Modifier
             .clip(CircleShape)
             .background(tone.copy(alpha = 0.12f))
-            .tappable { Speaker.say(text, store.voice) }
+            .tappable {
+                Speaker.say(text, store.voice)
+                if (item != null) pointer?.item = item
+            }
             .semantics { contentDescription = "$text, $hint" }
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
@@ -269,8 +334,9 @@ class Counting(val numbers: List<String>, val lang: String) {
 /// Rules for counting, and a lab: pick a fruit, change the number, watch the ending.
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun CountingLab(nouns: List<CountNoun>, practice: () -> Unit) {
+fun CountingLab(scene: SceneUnit, nouns: List<CountNoun>, practice: () -> Unit) {
     val store = LocalCourseStore.current
+    val pointer = LocalScenePointer.current
     var chosen by remember { mutableIntStateOf(0) }
     var n by remember { mutableIntStateOf(5) }
     val counting = Counting(store.course?.numbers ?: emptyList(), store.lang)
@@ -294,7 +360,11 @@ fun CountingLab(nouns: List<CountNoun>, practice: () -> Unit) {
                             .clip(CircleShape)
                             .background(if (on) Theme.ink else Theme.card)
                             .border(1.dp, if (on) Color.Transparent else Theme.hair, CircleShape)
-                            .tappable { chosen = i }
+                            .tappable {
+                                chosen = i
+                                // the fruit on the stall, as the scene names it in the plural
+                                scene.items.firstOrNull { it.w == noun.few || it.w == noun.one }?.let { pointer?.item = it }
+                            }
                             .semantics { selected = on }
                             .padding(horizontal = 13.dp, vertical = 8.dp),
                     )
@@ -392,6 +462,18 @@ object GenderLab {
 
     fun words(scene: SceneUnit): List<SceneItem> = scene.items.filter { it.g != null && word[it.g] != null }
 
+    /// Three words of the scene that follow the rule for `g` (a consonant, -a, -o or -e at the end),
+    /// or the kitchen's when the scene has none.
+    fun examples(scene: SceneUnit, g: Gender, kitchen: List<String>): List<String> {
+        val ends: (String) -> Boolean = when (g) {
+            Gender.F -> { w -> w.endsWith("a") }
+            Gender.N -> { w -> w.endsWith("o") || w.endsWith("e") }
+            else -> { w -> w.lastOrNull()?.let { it !in "aeiouyąęó" } ?: false }
+        }
+        val found = scene.words(3, kitchen) { it.g == g && it.plural != true && ends(it.w) }
+        return (if (found.isEmpty()) kitchen else found.map { it.w }).map { "${word[g]} $it" }
+    }
+
     fun questions(scene: SceneUnit): List<Question> =
         words(scene).shuffled().take(10).map { item ->
             val g = item.g ?: Gender.M
@@ -412,15 +494,17 @@ object GenderLab {
 @Composable
 fun GenderLab(scene: SceneUnit, practice: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        RuleCard(1, T("Ten: most words that end in a consonant"), examples = listOf("ten garnek", "ten stół", "ten kubek"), gender = "m")
-        RuleCard(2, T("Ta: most words that end in -a"), examples = listOf("ta patelnia", "ta lodówka", "ta półka"), gender = "f")
+        RuleCard(1, T("Ten: most words that end in a consonant"), examples = GenderLab.examples(scene, Gender.M, listOf("garnek", "stół", "kubek")),
+            gender = "m", scene = scene)
+        RuleCard(2, T("Ta: most words that end in -a"), examples = GenderLab.examples(scene, Gender.F, listOf("patelnia", "lodówka", "półka")),
+            gender = "f", scene = scene)
         RuleCard(
             3, T("To: words that end in -o or -e"),
             T("A few words break the rules, like ten tata (dad). You will meet them later."),
-            listOf("to okno", "to mleko", "to krzesło"), gender = "n",
+            GenderLab.examples(scene, Gender.N, listOf("okno", "mleko", "krzesło")), gender = "n", scene = scene,
         )
-        LabBox(T("Every kitchen word, by gender"), T("Blue for ten, orange for ta, green for to. Tap to hear each one."),
-            T("Sort the kitchen: 10 words"), practice) {
+        LabBox(T("Every word in the picture, by gender"), T("Blue for ten, orange for ta, green for to. Tap to hear each one."),
+            T("Sort them: 10 words"), practice) {
             PictureWordGrid(GenderLab.words(scene)) { item ->
                 PictureWord(scene.img, item, "${GenderLab.word[item.g]} ${item.w}", item.g?.rawValue)
             }
@@ -452,25 +536,27 @@ object WhatIsLab {
 @Composable
 fun WhatIsLab(scene: SceneUnit, practice: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        val one = scene.words(2, listOf("fontanna", "drzewo")) { it.plural != true }.map(WhatIsLab::line)
+        val more = scene.words(2, listOf("rowery", "owoce")) { it.plural == true }.map(WhatIsLab::line)
         RuleCard(1, "Co to jest? To jest...", T("Ask \"what is this?\" and answer with to jest."),
-            listOf("Co to jest?", "To jest fontanna.", "To jest drzewo."))
+            listOf("Co to jest?") + one.ifEmpty { listOf("To jest fontanna.", "To jest drzewo.") }, scene = scene)
         RuleCard(2, T("More than one? To są..."), T("Jest means \"is\". Są means \"are\". To stays the same."),
-            listOf("To są rowery.", "To są owoce."))
-        LabBox(T("Point and say it"), T("Tap a close-up from the square to hear it. Then finish each sentence with jest or są."),
+            more.ifEmpty { listOf("To są rowery.", "To są owoce.") }, scene = scene)
+        LabBox(T("Point and say it"), T("Tap a close-up from the picture to hear it. Then finish each sentence with jest or są."),
             T("Start: 8 pictures"), practice) {
             PictureWordGrid(scene.items) { item -> PictureWord(scene.img, item, WhatIsLab.line(item), null) }
         }
     }
 }
 
-/// Picture words in columns of at least 150 dp, as the iOS adaptive grid (not lazy: it sits in a scroll).
+/// Picture words in columns of at least 140 dp, as the iOS adaptive grid (not lazy: it sits in a scroll).
 @Composable
 private fun PictureWordGrid(items: List<SceneItem>, cell: @Composable (SceneItem) -> Unit) {
     BoxWithConstraints {
-        val columns = maxOf(1, ((maxWidth + 8.dp) / (150.dp + 8.dp)).toInt())
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val columns = maxOf(1, ((maxWidth + 10.dp) / (140.dp + 10.dp)).toInt())
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             for (row in items.chunked(columns)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.height(IntrinsicSize.Min)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.height(IntrinsicSize.Min)) {
                     for (item in row) Box(Modifier.weight(1f).fillMaxHeight()) { cell(item) }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
@@ -483,26 +569,33 @@ private fun PictureWordGrid(items: List<SceneItem>, cell: @Composable (SceneItem
 @Composable
 fun PictureWord(img: String, item: SceneItem, text: String, gender: String?) {
     val store = LocalCourseStore.current
+    val pointer = LocalScenePointer.current
     val tone = gender?.let { store.role(it)?.composeColor } ?: Theme.ink
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(16.dp)
     val meaning = item.t(store.lang)
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier
+    val on = pointer?.item == item
+    Column(
+        Modifier
             .fillMaxSize()
             .clip(shape)
             .background(Theme.card)
-            .border(1.dp, Theme.hair, shape)
-            .tappable(label = "$text, $meaning") { Speaker.say(text, store.voice) }
-            .padding(8.dp),
+            .border(if (on) 2.5.dp else 1.dp, if (on) Theme.accent else Theme.hair, shape)
+            .tappable(label = "$text, $meaning") {
+                Speaker.say(text, store.voice)
+                pointer?.item = item
+            }
+            .semantics { selected = on },
     ) {
-        Box(Modifier.size(44.dp).clip(CircleShape).border(2.dp, tone.copy(alpha = 0.5f), CircleShape)) {
-            SceneCrop(img, item, ring = false, modifier = Modifier.matchParentSize())
+        Box(Modifier.fillMaxWidth().height(116.dp)) {
+            SceneCrop(img, item, modifier = Modifier.matchParentSize())
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = tone, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(meaning, style = Type.caption, color = Theme.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(symbol("speaker.wave.2.fill"), null, tint = tone, modifier = Modifier.padding(top = 3.dp).size(13.dp))
+            // room for two lines in every card, so a row of cards has one height
+            Column(Modifier.weight(1f).heightIn(min = 58.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = tone, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(meaning, style = Type.caption, color = Theme.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }

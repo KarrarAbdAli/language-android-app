@@ -75,7 +75,7 @@ fun RemoteImage(url: String?, modifier: Modifier = Modifier) {
 
 /// A painting that fills its frame, slid or zoomed so that its focus point stays in view.
 @Composable
-fun PaintingView(path: String, focus: Focus? = null, modifier: Modifier = Modifier) {
+fun PaintingView(path: String, focus: Focus? = null, modifier: Modifier = Modifier, ring: Boolean = false) {
     val store = LocalCourseStore.current
     LoadedImage(store.asset(path), modifier.clipToBounds()) { image ->
         Canvas(Modifier.matchParentSize()) {
@@ -89,6 +89,13 @@ fun PaintingView(path: String, focus: Focus? = null, modifier: Modifier = Modifi
             val x = min(0f, max(frame.width - w, frame.width / 2 - fx * w))
             val y = min(0f, max(frame.height - h, frame.height / 2 - fy * h))
             drawImage(image, dstOffset = IntOffset(x.roundToInt(), y.roundToInt()), dstSize = IntSize(w.roundToInt(), h.roundToInt()))
+            // a white ring on the focus point, to show which thing it is
+            if (ring && focus != null) {
+                val r = min(frame.width, frame.height) * 0.17f
+                val at = androidx.compose.ui.geometry.Offset(x + fx * w, y + fy * h)
+                drawCircle(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.3f), r, at, style = androidx.compose.ui.graphics.drawscope.Stroke(5.dp.toPx()))
+                drawCircle(androidx.compose.ui.graphics.Color.White, r, at, style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
+            }
         }
     }
 }

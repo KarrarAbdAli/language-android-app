@@ -45,6 +45,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.karrarabdali.languages.data.*
 import com.karrarabdali.languages.design.*
+import com.karrarabdali.languages.lessons.GrammarStage
+import com.karrarabdali.languages.lessons.LocalScenePointer
+import com.karrarabdali.languages.lessons.ScenePointer
 import com.karrarabdali.languages.lessons.UnitGrammarView
 import com.karrarabdali.languages.models.*
 import com.karrarabdali.languages.quiz.QuizResult
@@ -86,6 +89,9 @@ fun SceneScreen(scene: SceneUnit, initialMode: SceneMode = SceneMode.Learn) {
     val scope = rememberCoroutineScope()
     var image by remember(scene.id) { mutableStateOf<ImageBitmap?>(null) }
     var mode by remember(scene.id) { mutableStateOf(initialMode) }
+    /// What the grammar points at: the picture zooms to it.
+    val pointer = remember(scene.id) { ScenePointer() }
+    LaunchedEffect(mode) { pointer.item = null }
     val player = remember(scene.id) { ReadAlong() }
     /// "Cover and say": the words hide; the voice says the number, the learner says the word.
     var cover by rememberStored("scene.cover", false)
@@ -252,6 +258,7 @@ fun SceneScreen(scene: SceneUnit, initialMode: SceneMode = SceneMode.Learn) {
     }
     val heard = heardIndexes()
 
+    CompositionLocalProvider(LocalScenePointer provides pointer) {
     Column(Modifier.fillMaxSize()) {
         PinnedPictureLayout(
             aspect = image?.let { it.width.toFloat() / it.height } ?: (16f / 9f),
@@ -259,12 +266,16 @@ fun SceneScreen(scene: SceneUnit, initialMode: SceneMode = SceneMode.Learn) {
             scrollKey = mode,
             modifier = Modifier.weight(1f),
             picture = {
-                SceneCanvas(
-                    image, scene.items, canvasSelection,
-                    heard = if (mode == SceneMode.Games) rounds.rightItems else heard, tone = tone,
-                    modifier = Modifier.fillMaxSize().background(Theme.ink.copy(alpha = 0.06f)),
-                    onTap = ::tapDot,
-                )
+                if (mode == SceneMode.Grammar) {
+                    GrammarStage(scene, Modifier.fillMaxSize())
+                } else {
+                    SceneCanvas(
+                        image, scene.items, canvasSelection,
+                        heard = if (mode == SceneMode.Games) rounds.rightItems else heard, tone = tone,
+                        modifier = Modifier.fillMaxSize().background(Theme.ink.copy(alpha = 0.06f)),
+                        onTap = ::tapDot,
+                    )
+                }
             },
             bar = {
                 Column {
@@ -319,6 +330,7 @@ fun SceneScreen(scene: SceneUnit, initialMode: SceneMode = SceneMode.Learn) {
                 PlayerBar(player, playerTitle(scene, player, cover, selected, ::isCovered), playerSubtitle(player, cover, sayNumbers, selected), tone)
             }
         }
+    }
     }
 }
 
