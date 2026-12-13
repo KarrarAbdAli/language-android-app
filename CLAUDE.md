@@ -54,17 +54,23 @@ then write or change the Kotlin file of the same name. A feature is added to bot
 
 ## What is ported
 
-Done: all models (decoded against every course file), the data layer with ReadAlong (the player),
-the four tabs, settings, and the scene screen: SceneCanvas (dots, pinch and zoom buttons),
-PinnedPictureLayout, PlayerBar and Loupe, the word list with Listen and repeat and Cover and say,
-the three games (SceneGames), and the alphabet. The website's gender symbols are drawn from
-`design/Assets.kt`, which stands in for the iOS app's Assets.xcassets. The quiz pieces the games use
-(QuizResult, ResultCard, OptionButton, LetterKeys) are in `quiz/QuizView.kt`.
+Everything: every iOS file has a Kotlin file of the same name, and the whole course, A1 to C2,
+works on the emulator. That is all models (decoded against every course file), the data layer with
+ReadAlong (the player) and VoiceRecorder, the four tabs, settings, the scene screen (SceneCanvas,
+PinnedPictureLayout, PlayerBar, Loupe, the three games, the unit's grammar), the word lists, the
+daily review, the quiz, every lesson kind (listening and reading with Story and the read-along text,
+speaking and writing in TalkAndWrite, grammar with Learn, Try it and Practice), the mock exams and
+the official papers. The website's gender symbols are drawn from `design/Assets.kt`, which stands in
+for the iOS app's Assets.xcassets.
 
-Next, in this order: WordListScreen, ReviewScreen, the rest of the quiz (QuizModel, QuizView),
-LessonScreen with Story and ReadAlong text, TalkAndWrite with VoiceRecorder, GrammarScreen and
-UnitGrammar, ExamScreen and OfficialExam. Until then those screens are placeholders in the files of
-the same name.
+Things that work differently from iOS, on purpose:
+
+- Scrolling a part of the content into view goes through `ViewAnchor` (`design/PinnedPicture.kt`):
+  inside a `PinnedPictureLayout` it moves the content's own scroll, elsewhere it falls back to
+  `BringIntoViewRequester`, which cannot reach a scroll above a pinned picture.
+- `LoadedImage` centres what it holds. Anything placed by offsets on top of a picture (pins, dots)
+  goes in a `Box(Modifier.matchParentSize())` so its offsets start at the picture's corner.
+- `RichText` puts an ellipsis only on text with a line limit; other text always wraps whole.
 
 ## Build and check
 

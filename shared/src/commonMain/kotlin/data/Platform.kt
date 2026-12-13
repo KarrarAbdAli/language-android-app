@@ -40,3 +40,23 @@ expect object VoiceOut {
     fun speak(text: String, language: String, rate: Double, pitch: Double, onRange: (TextRange) -> Unit, done: (Boolean) -> Unit)
     fun stopSpeaking()
 }
+
+/// The platform's microphone: the learner records a line to hear it next to the voice.
+expect object VoiceIn {
+    /// Asks for the microphone if needed; true when it may be used.
+    suspend fun allowed(): Boolean
+    /// Starts recording to `path` (AAC in MPEG-4). False when it cannot start.
+    fun start(path: String): Boolean
+    fun stop()
+}
+
+/// A long recording streamed from the web (an official exam part), played as one track.
+expect object StreamOut {
+    /// Starts or resumes `url`. `done` hears the end or a failure.
+    fun play(url: String, done: () -> Unit)
+    fun pause()
+    fun stop()
+    /// Seconds played, and the whole length once known.
+    fun position(): Double
+    fun duration(): Double?
+}

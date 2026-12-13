@@ -1,9 +1,12 @@
 package com.karrarabdali.languages.data
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.media.MediaRecorder
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -16,6 +19,8 @@ import io.ktor.client.engine.okhttp.OkHttp
 import okhttp3.Cache
 import java.io.File
 import java.util.Locale
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 
 @SuppressLint("StaticFieldLeak")
 actual object Platform {
@@ -26,6 +31,10 @@ actual object Platform {
     fun start(context: Context) {
         this.context = context.applicationContext
     }
+
+    /// Asks the learner for a permission and hears whether it was given. Set by MainActivity, which
+    /// can show the system's question.
+    var askPermission: ((String, (Boolean) -> Unit) -> Unit)? = null
 
     /// The emulator reaches the Mac at 10.0.2.2; a phone reaches it at its Wi-Fi address while the
     /// Mac shares `site/` with the website's tools/serve-phone.py.
@@ -197,4 +206,102 @@ actual object VoiceOut {
             main.post { lines[utteranceId]?.first?.invoke(TextRange(start, end - start)) }
         }
     }
+}
+
+/// Records with MediaRecorder. The microphone permission is asked through the activity
+/// (`Platform.askPermission`, set by MainActivity).
+actual object VoiceIn {
+    private var recorder: MediaRecorder? = null
+
+    actual suspend fun allowed(): Boolean {
+        val context = Platform.context
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return true
+        val ask = Platform.askPermission ?: return false
+        return suspendCancellableCoroutine { done -> ask(Manifest.permission.RECORD_AUDIO) { if (done.isActive) done.resume(it) } }
+    }
+
+    actual fun start(path: String): Boolean {
+        stop()
+        return try {
+            File(path).parentFile?.mkdirs()
+            @Suppress("DEPRECATION")
+            val r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(Platform.context) else MediaRecorder()
+            r.setAudioSource(MediaRecorder.AudioSource.MIC)
+            r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            r.setAudioSamplingRate(44_100)
+            r.setAudioChannels(1)
+            r.setAudioEncodingBitRate(96_000)
+            r.setOutputFile(path)
+            r.prepare()
+            r.start()
+            recorder = r
+            true
+        } catch (e: Exception) {
+            stop()
+            false
+        }
+    }
+
+    actual fun stop() {
+        val r = recorder ?: return
+        recorder = null
+        runCatching { r.stop() }
+        r.release()
+    }
+}
+
+actual object StreamOut {
+    private var player: MediaPlayer? = null
+    private var url: String? = null
+    private var ready = false
+    private var wantPlay = false
+
+    actual fun play(url: String, done: () -> Unit) {
+        val current = player
+        if (current != null && this.url == url) {
+            wantPlay = true
+            if (ready) current.start()
+            return
+        }
+        stop()
+        this.url = url
+        wantPlay = true
+        try {
+            val p = MediaPlayer()
+            p.setAudioAttributes(
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build(),
+            )
+            p.setDataSource(url)
+            p.setOnPreparedListener {
+                if (player !== it) return@setOnPreparedListener
+                ready = true
+                if (wantPlay) it.start()
+            }
+            p.setOnCompletionListener { if (player === it) { stop(); done() } }
+            p.setOnErrorListener { mp, _, _ -> if (player === mp) { stop(); done() }; true }
+            player = p
+            p.prepareAsync()
+        } catch (e: Exception) {
+            stop()
+            done()
+        }
+    }
+
+    actual fun pause() {
+        wantPlay = false
+        if (ready) player?.pause()
+    }
+
+    actual fun stop() {
+        player?.let { runCatching { it.stop() }; it.release() }
+        player = null
+        url = null
+        ready = false
+        wantPlay = false
+    }
+
+    actual fun position(): Double = if (ready) (player?.currentPosition ?: 0) / 1000.0 else 0.0
+
+    actual fun duration(): Double? = if (ready) player?.duration?.takeIf { it > 0 }?.div(1000.0) else null
 }

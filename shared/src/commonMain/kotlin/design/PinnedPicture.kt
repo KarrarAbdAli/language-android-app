@@ -1,6 +1,14 @@
 package com.karrarabdali.languages.design
 
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import kotlin.math.roundToInt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalDensity
@@ -46,10 +55,16 @@ fun PinnedPictureLayout(
     // While the keyboard is up the picture folds away, so the field being typed in keeps its room.
     val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val scroll = rememberScrollState()
+    val contentScroller = remember(scroll) { ContentScroller(scroll) }
     LaunchedEffect(scrollKey) { scroll.scrollTo(0) }
     val scroller: @Composable (Modifier) -> Unit = { modifier ->
-        Box(modifier.verticalScroll(scroll), contentAlignment = Alignment.TopCenter) {
-            Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) { content() }
+        Box(
+            modifier.onGloballyPositioned { contentScroller.viewport = it }.verticalScroll(scroll),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
+                CompositionLocalProvider(LocalContentScroller provides contentScroller) { content() }
+            }
         }
     }
     BoxWithConstraints(modifier.fillMaxSize().paperBackground()) {
@@ -79,6 +94,80 @@ fun PinnedPictureLayout(
             }
         }
     }
+}
+
+/// The scroll of a `PinnedPictureLayout`'s content, so a part of it can scroll itself into view, as
+/// `ScrollViewReader.scrollTo(id, anchor:)` does on iOS.
+class ContentScroller(private val state: ScrollState) {
+    internal var viewport: LayoutCoordinates? = null
+
+    private fun top(target: LayoutCoordinates): Float? {
+        val view = viewport ?: return null
+        if (!view.isAttached || !target.isAttached) return null
+        return view.localPositionOf(target, Offset.Zero).y
+    }
+
+    private suspend fun by(dy: Float) {
+        if (dy != 0f) state.animateScrollTo((state.value + dy).roundToInt().coerceIn(0, state.maxValue))
+    }
+
+    /// Puts the target's top at the top of the visible area.
+    suspend fun toTop(target: LayoutCoordinates) {
+        by(top(target) ?: return)
+    }
+
+    /// Scrolls as little as needed to show the target whole; its top, when it is taller than the view.
+    suspend fun reveal(target: LayoutCoordinates) {
+        val y = top(target) ?: return
+        val height = viewport?.size?.height ?: return
+        val bottom = y + target.size.height
+        by(if (y < 0) y else if (bottom > height) minOf(bottom - height, y) else 0f)
+    }
+
+    /// Scrolls to the end of the content.
+    suspend fun toEnd() {
+        state.animateScrollTo(state.maxValue)
+    }
+}
+
+val LocalContentScroller = staticCompositionLocalOf<ContentScroller?> { null }
+
+/// A place in the content to scroll to. Inside a `PinnedPictureLayout` it moves that layout's scroll
+/// itself; elsewhere it is brought into view in the nearest scroll.
+@OptIn(ExperimentalFoundationApi::class)
+class ViewAnchor {
+    internal val requester = BringIntoViewRequester()
+    internal var coords: LayoutCoordinates? = null
+    internal var scroller: ContentScroller? = null
+
+    /// Its top at the top of the visible area.
+    suspend fun toTop() {
+        val s = scroller
+        val c = coords
+        if (s != null && c != null) s.toTop(c) else requester.bringIntoView()
+    }
+
+    /// As little scrolling as shows it.
+    suspend fun reveal() {
+        val s = scroller
+        val c = coords
+        if (s != null && c != null) s.reveal(c) else requester.bringIntoView()
+    }
+
+    /// The end of the content (for an anchor at the bottom of it).
+    suspend fun toEnd() {
+        val s = scroller
+        if (s != null) s.toEnd() else requester.bringIntoView()
+    }
+}
+
+@Composable
+fun rememberViewAnchor(): ViewAnchor = remember { ViewAnchor() }
+
+@OptIn(ExperimentalFoundationApi::class)
+fun Modifier.viewAnchor(anchor: ViewAnchor): Modifier = composed {
+    anchor.scroller = LocalContentScroller.current
+    bringIntoViewRequester(anchor.requester).onGloballyPositioned { anchor.coords = it }
 }
 
 /// Wide and short: at least 640 dp wide and clearly wider than tall.

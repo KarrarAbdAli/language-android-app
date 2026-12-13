@@ -1,20 +1,486 @@
 package com.karrarabdali.languages.lessons
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.Composable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.karrarabdali.languages.data.LocalCourseStore
-import com.karrarabdali.languages.design.EmptyNote
+import com.karrarabdali.languages.data.LocalProgressStore
+import com.karrarabdali.languages.data.ReadAlong
+import com.karrarabdali.languages.data.Speaker
+import com.karrarabdali.languages.data.T
+import com.karrarabdali.languages.design.*
 import com.karrarabdali.languages.models.*
+import com.karrarabdali.languages.quiz.*
+import com.karrarabdali.languages.screens.LessonLink
 import com.karrarabdali.languages.screens.ScreenBar
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 
-/// Coming to Android next, ported from the iOS app's file of the same name.
+/// Loads a lesson and shows it with the screen for its kind.
 @Composable
-fun LessonScreen(link: com.karrarabdali.languages.screens.LessonLink) {
+fun LessonScreen(link: LessonLink) {
     val store = LocalCourseStore.current
+    DisposableEffect(link.id) { onDispose { LinePlayer.stop() } }
     Column(Modifier.fillMaxSize()) {
         ScreenBar(link.title)
-        EmptyNote("This screen is coming to Android next.", symbol = "sparkles")
+        Box(Modifier.weight(1f)) {
+            AsyncContent(link.id, load = { store.lesson(link.id) }) { lesson ->
+                when (lesson) {
+                    is ListeningLesson -> ListeningScreen(lesson)
+                    is ReadingLesson -> ReadingScreen(lesson)
+                    is SpeakingLesson -> SpeakingScreen(lesson)
+                    is WritingLesson -> WritingScreen(lesson)
+                    is GrammarLesson -> GrammarScreen(lesson)
+                }
+            }
+        }
+    }
+}
+
+/// The parts of a lesson, shown in the bar under its picture.
+enum class LessonStep(val rawValue: String) {
+    Story("Story"), Text("Text"), Talk("Talk"), Write("Write"), Learn("Learn"), Lab("Try it"),
+    Questions("Questions"), Tasks("Tasks"), Practice("Practice"), Dictation("Dictation"), Words("Words"), Model("Model");
+
+    /// The name in the base language.
+    val title: String get() = T(rawValue)
+}
+
+/// A list of words and phrases with their meaning; tap to hear.
+@Composable
+fun GlossList(words: List<Gloss>) {
+    val store = LocalCourseStore.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (word in words) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth().card(padding = 12.dp, radius = 14.dp),
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    RichText(word.w, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold), color = Theme.ink)
+                    Text(word.t(store.lang), style = Type.subheadline, color = Theme.inkSoft)
+                }
+                SpeakButton(word.w, size = 34.dp)
+            }
+        }
+    }
+}
+
+/// Shows or hides the translations of a text, named by the base language: "Show Ukrainian".
+@Composable
+fun TranslationToggle(on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(Theme.card)
+            .border(1.dp, Theme.hair, CircleShape)
+            .tappable { onChange(!on) }
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+    ) {
+        Icon(symbol(if (on) "eye.slash" else "eye"), null, tint = Theme.ink, modifier = Modifier.size(16.dp))
+        Text(if (on) T("Hide English") else T("Show English"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Theme.ink, maxLines = 1)
+    }
+}
+
+// MARK: Listening
+
+/// A story in pictures, laid out like the website's listening page: the picture of the part being
+/// heard at the top, then the player, the part buttons (1 2 3 4) and a box with the text of that part.
+/// The box changes with the part, so nothing scrolls by itself. Play goes on from any tapped word.
+@Composable
+fun ListeningScreen(lesson: ListeningLesson) {
+    val store = LocalCourseStore.current
+    val progress = LocalProgressStore.current
+    var step by remember(lesson.id) { mutableStateOf(LessonStep.Story) }
+    var frame by remember(lesson.id) { mutableIntStateOf(0) }
+    var textModeRaw by rememberStored(TextMode.key, TextMode.Course.rawValue)
+    val textMode = TextMode.from(textModeRaw)
+    var marked by remember(lesson.id) { mutableStateOf<Pair<Int, Int>?>(null) }
+    val quiz = remember(lesson.id) { QuizModel(lesson.questions) }
+    val player = remember(lesson.id) { ReadAlong() }
+    val lines = lesson.lines
+    val context = QuizContext(lines, lesson.frames, lesson.img, lesson.voices, lesson.cast)
+    val steps = listOf(LessonStep.Story, LessonStep.Questions) + (if (lesson.dictation.isEmpty()) emptyList() else listOf(LessonStep.Dictation)) + LessonStep.Words
+    val cast = rememberCast(lines.map { it.who })
+
+    fun firstLine(f: Int): Int = lesson.frames.take(f).sumOf { it.lines.size }
+    fun frameOf(line: Int): Int {
+        var count = 0
+        for ((f, fr) in lesson.frames.withIndex()) {
+            count += fr.lines.size
+            if (line < count) return f
+        }
+        return 0
+    }
+    // Shows the part a line belongs to.
+    fun follow(line: Int) {
+        val f = frameOf(line)
+        if (f != frame) frame = f
+    }
+    // A question that replays lines shows the picture those lines belong to.
+    fun showQuestionFrame() {
+        val play = when (val q = quiz.current) {
+            is ChoiceQuestion -> q.play
+            is TrueFalseQuestion -> q.play
+            is FrameQuestion -> q.play
+            else -> null
+        }
+        play?.firstOrNull()?.let { frame = frameOf(it) }
+    }
+    // A part button: show that part and put the player at its first line. A playing story goes on
+    // from there; a paused one waits for Play.
+    fun showFrame(f: Int) {
+        marked = null
+        frame = f
+        player.seek(firstLine(f))
+    }
+    fun choose(s: LessonStep) {
+        step = s
+        player.stop()
+        LinePlayer.stop()
+        if (s == LessonStep.Questions) showQuestionFrame()
+    }
+
+    LaunchedEffect(lesson.id) {
+        player.load(lines.map { ReadAlong.Track(Speaker.spoken(it.text), pitch = lesson.voices[it.who] ?: 1.0, role = lesson.cast[it.who], pause = 0.35) }, store.voice)
+    }
+    // The picture and the text box follow the voice from part to part.
+    LaunchedEffect(player) {
+        launch { snapshotFlow { player.index }.drop(1).collect { if (player.touched) follow(it) } }
+        launch { snapshotFlow { player.isPlaying }.drop(1).collect { if (it) follow(player.index) } }
+        launch { snapshotFlow { quiz.index }.drop(1).collect { showQuestionFrame() } }
+    }
+    DisposableEffect(player) { onDispose { player.stop() } }
+
+    val playerTitle = if (!player.touched || player.index >= lines.size) T("Play the story") else lines[player.index].who
+    val playerSubtitle = run {
+        val parts = lesson.frames.size
+        val count = lines.size
+        if (!player.touched) {
+            if (parts > 1) T("{n} parts", n = parts) + " · " + T("{n} lines", n = count) else T("{n} lines", n = count)
+        } else {
+            val line = T("Line {n} of {total}", mapOf("total" to count), n = player.index + 1)
+            if (parts > 1) T("Part {n} of {total}", mapOf("total" to parts), n = frameOf(player.index) + 1) + " · " + line else line
+        }
+    }
+
+    PinnedPictureLayout(
+        scrollKey = step,
+        picture = {
+            Crossfade(frame, animationSpec = tween(450)) { f ->
+                context.frame(f)?.let { PaintingView(it.img, it.focus, Modifier.fillMaxSize()) }
+            }
+        },
+        bar = {
+            StepBar(steps, step, ::choose, label = { it.title }, done = { it == LessonStep.Questions && progress.lessonDone(lesson.id) })
+        },
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            when (step) {
+                LessonStep.Questions -> QuizView(quiz, context, lesson.level.tone) { progress.finishLesson(lesson.id, it) }
+                LessonStep.Dictation -> DictationView(lesson.dictation.mapNotNull { lines.getOrNull(it) }, lesson.voices, lesson.cast)
+                LessonStep.Words -> GlossList(lesson.words)
+                else -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    PlayerBar(player, playerTitle, playerSubtitle, tone = lesson.level.tone, floating = false)
+                    if (lesson.frames.size > 1) PartPicker(lesson.frames.size, frame, ::showFrame)
+                    TextModePicker(textMode) { textModeRaw = it.rawValue }
+                    if (frame in lesson.frames.indices) {
+                        Crossfade(frame) { f ->
+                            StoryCard(
+                                lesson.frames[f].lines, firstLine(f), cast, textMode, player, marked, lesson.level.tone,
+                            ) { line, word ->
+                                marked = line to word.start
+                                player.tap(line, word.start, word.text)
+                            }
+                        }
+                    }
+                    Text(
+                        T("Listen once with no text, then with the {lang} text. Tap a word to hear it; Play goes on from there."),
+                        style = Type.footnote, color = Theme.inkSoft,
+                    )
+                    IntroNote(lesson.intro(store.lang))
+                    PrimaryButton(T("Answer the questions")) { choose(LessonStep.Questions) }
+                    StoryTranscript(
+                        lines, cast, translation = textMode == TextMode.Both,
+                        current = if (player.touched) player.index else null, tone = lesson.level.tone,
+                    ) { line ->
+                        marked = null
+                        player.tap(line, 0, Speaker.spoken(lines[line].text))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A chat bubble with a less rounded corner at the bottom on the speaker's side.
+fun bubbleShape(right: Boolean): Shape = RoundedCornerShape(
+    topStart = 18.dp, topEnd = 18.dp,
+    bottomEnd = if (right) 5.dp else 18.dp, bottomStart = if (right) 18.dp else 5.dp,
+)
+
+/// Hear a line and write it down.
+@Composable
+fun DictationView(lines: List<StoryLine>, pitch: Map<String, Double>, cast: Map<String, String> = emptyMap()) {
+    val store = LocalCourseStore.current
+    val typed = remember { mutableStateMapOf<Int, String>() }
+    val checked = remember { mutableStateListOf<Int>() }
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text(T("Listen and write what you hear."), style = Type.subheadline, color = Theme.inkSoft)
+        lines.forEachIndexed { i, line ->
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().card(padding = 14.dp, radius = 18.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SecondaryButton(T("Line {n}", n = i + 1), Modifier.width(IntrinsicSize.Max), symbol = "speaker.wave.2.fill") {
+                        LinePlayer.play(listOf(line), store.voice, pitch, cast)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (i in checked) {
+                        val ok = Answers.same(typed[i] ?: "", line.text)
+                        Icon(symbol(if (ok) "checkmark.circle.fill" else "xmark.circle.fill"), null, tint = if (ok) Theme.good else Theme.bad, modifier = Modifier.size(26.dp))
+                    }
+                }
+                AnswerField(typed[i] ?: "", { typed[i] = it }, T("Write here"), singleLine = false)
+                if (i in checked) {
+                    RichText(line.text, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold), color = Theme.good)
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.weight(1f).horizontalScroll(rememberScrollState())) { LetterKeys({ typed[i] = (typed[i] ?: "") + it }) }
+                        PrimaryButton(T("Check"), Modifier.width(IntrinsicSize.Max), enabled = !(typed[i] ?: "").isEmpty()) { checked.add(i) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: Reading
+
+/// The tapped word: its block, where it starts, and the word.
+data class WordMark(val block: Int, val start: Int, val word: String)
+
+/// A text to read with its picture pinned above. Tap any word to see what it means; the player at
+/// the bottom reads the text aloud and goes on from the tapped word.
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ReadingScreen(lesson: ReadingLesson) {
+    val store = LocalCourseStore.current
+    val progress = LocalProgressStore.current
+    var step by remember(lesson.id) { mutableStateOf(LessonStep.Text) }
+    var translations by remember(lesson.id) { mutableStateOf(false) }
+    var lexicon by remember { mutableStateOf<Lexicon?>(null) }
+    var marked by remember(lesson.id) { mutableStateOf<WordMark?>(null) }
+    val quiz = remember(lesson.id) { QuizModel(lesson.questions) }
+    val player = remember(lesson.id) { ReadAlong() }
+    val blocks = remember(lesson.id) { lesson.blocks.map { ViewAnchor() } }
+
+    LaunchedEffect(lesson.id) {
+        player.load(lesson.blocks.map { b -> ReadAlong.Track(Speaker.spoken(b.text), role = b.from?.let { lesson.cast?.get(it) }, pause = 0.45) }, store.voice)
+        lexicon = runCatching { store.lexicon() }.getOrNull()
+    }
+    // The part being read comes out from under the player.
+    LaunchedEffect(player) {
+        launch { snapshotFlow { player.index }.drop(1).collect { if (player.isPlaying) blocks.getOrNull(it)?.reveal() } }
+        launch { snapshotFlow { player.isPlaying }.drop(1).collect { if (it) blocks.getOrNull(player.index)?.reveal() } }
+    }
+    DisposableEffect(player) { onDispose { player.stop() } }
+
+    val playerTitle = if (!player.touched || player.index >= lesson.blocks.size) T("Listen to the text") else Speaker.spoken(lesson.blocks[player.index].text)
+    val playerSubtitle = if (!player.touched) T("Tap any word to start there")
+    else T("Part {n} of {total}", mapOf("total" to lesson.blocks.size), n = player.index + 1) + (if (player.isPlaying) "" else " · " + T("paused at the line"))
+
+    Column(Modifier.fillMaxSize()) {
+        PinnedPictureLayout(
+            maxShare = 0.3f,
+            scrollKey = step,
+            modifier = Modifier.weight(1f),
+            picture = { PaintingView(lesson.img, modifier = Modifier.fillMaxSize()) },
+            bar = {
+                StepBar(listOf(LessonStep.Text, LessonStep.Questions, LessonStep.Words), step, { step = it; player.stop() },
+                    label = { it.title }, done = { it == LessonStep.Questions && progress.lessonDone(lesson.id) })
+            },
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                when (step) {
+                    LessonStep.Questions -> QuizView(quiz, tone = lesson.level.tone) { progress.finishLesson(lesson.id, it) }
+                    LessonStep.Words -> GlossList(lesson.words)
+                    else -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        IntroNote(lesson.intro(store.lang))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(T("Tap a word to see what it means."), style = Type.footnote, color = Theme.inkSoft, modifier = Modifier.weight(1f))
+                            TranslationToggle(translations) { translations = it }
+                        }
+                        ReadingBlocks(lesson, translations, marked, player, lesson.level.tone, blocks) { block, token ->
+                            player.tap(block, token.start, token.text)
+                            marked = if (token.hasLetters) WordMark(block, token.start, token.text) else null
+                        }
+                        Text(lesson.caption(store.lang), style = Type.footnote, fontStyle = FontStyle.Italic, color = Theme.inkSoft)
+                        Box(Modifier.padding(top = 6.dp)) {
+                            PrimaryButton(T("Answer the questions")) { step = LessonStep.Questions; player.stop() }
+                        }
+                    }
+                }
+            }
+        }
+        AnimatedVisibility(step == LessonStep.Text, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
+            Box(Modifier.navigationBarsPadding().padding(bottom = 4.dp)) {
+                PlayerBar(player, playerTitle, playerSubtitle, tone = lesson.level.tone) {
+                    Box(Modifier.animateContentSize()) {
+                        marked?.let { m ->
+                            WordGloss(m.word, lexicon?.gloss?.get(m.word.lowercase())?.invoke(store.lang)) { marked = null }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The tapped word and its meaning, at the top of the player.
+@Composable
+fun WordGloss(word: String, meaning: String?, close: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(word, style = display(20.sp), color = Theme.ink)
+                Text(meaning ?: T("No meaning for this form yet"), style = Type.subheadline, color = if (meaning == null) Theme.inkSoft else Theme.ink)
+            }
+            SpeakButton(word, size = 36.dp)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(28.dp).clip(CircleShape).background(Theme.ink.copy(alpha = 0.07f)).tappable(label = T("Close"), onClick = close),
+            ) {
+                Icon(symbol("xmark"), null, tint = Theme.inkSoft, modifier = Modifier.size(14.dp))
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Theme.hair))
+    }
+}
+
+/// A reading text laid out by its format: a chat, signs, a menu, a postcard ...
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ReadingBlocks(
+    lesson: ReadingLesson,
+    translations: Boolean,
+    marked: WordMark?,
+    player: ReadAlong,
+    tone: Color,
+    requesters: List<ViewAnchor> = emptyList(),
+    tap: (Int, TextToken) -> Unit,
+) {
+    val store = LocalCourseStore.current
+
+    @Composable
+    fun words(block: ReadingBlock, index: Int) {
+        val here = player.touched && player.index == index
+        val style = when (block.k) {
+            "h" -> TextStyle(fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
+            "sign" -> TextStyle(fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+            "addr" -> TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Medium, fontFamily = FontFamily.Monospace)
+            else -> TextStyle(fontSize = 18.sp)
+        }
+        ReadAlongText(
+            Speaker.spoken(block.text), style = style,
+            marked = if (marked?.block == index) marked.start else null,
+            cursor = if (here) player.offset else null, span = if (here) player.word else null,
+            speaking = player.isPlaying, tone = tone,
+        ) { tap(index, it) }
+    }
+
+    @Composable
+    fun blockView(block: ReadingBlock, index: Int) {
+        val meaning = if (translations) block.t?.invoke(store.lang) else null
+        when (block.k) {
+            "msg" -> {
+                val me = block.side == "me"
+                Column(
+                    horizontalAlignment = if (me) Alignment.End else Alignment.Start,
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = if (me) 40.dp else 0.dp, end = if (me) 0.dp else 40.dp),
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        block.from?.let { Text(it, style = Type.caption, fontWeight = FontWeight.SemiBold, color = Theme.inkSoft) }
+                        block.time?.let { Text(it, style = Type.caption2, color = Theme.inkSoft) }
+                    }
+                    val shape = bubbleShape(me)
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.background(if (me) Theme.tintSky else Theme.card, shape).border(1.dp, Theme.hair, shape).padding(12.dp),
+                    ) {
+                        words(block, index)
+                        meaning?.let { Text(it, style = Type.footnote, color = Theme.inkSoft) }
+                    }
+                }
+            }
+            "sign" -> Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth().background(Theme.card, RoundedCornerShape(10.dp))
+                    .border(2.5.dp, Theme.ink.copy(alpha = 0.7f), RoundedCornerShape(10.dp)).padding(16.dp),
+            ) {
+                words(block, index)
+                meaning?.let { Text(it, style = Type.footnote, color = Theme.inkSoft) }
+            }
+            else -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+                val pic = block.pic
+                if (pic != null) {
+                    Box(Modifier.size(64.dp).clip(RoundedCornerShape(12.dp))) { PaintingView(pic.img, pic.focus, Modifier.matchParentSize()) }
+                } else if (block.k == "item") {
+                    Box(Modifier.padding(top = 9.dp).size(7.dp).background(Theme.accent, CircleShape))
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    words(block, index)
+                    meaning?.let { Text(it, style = Type.footnote, color = Theme.inkSoft) }
+                }
+                block.price?.let { Text(it, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Theme.ink) }
+            }
+        }
+    }
+
+    val content: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            lesson.blocks.forEachIndexed { i, block ->
+                Box(requesters.getOrNull(i)?.let { Modifier.viewAnchor(it) } ?: Modifier) { blockView(block, i) }
+            }
+        }
+    }
+    when (lesson.format) {
+        "chat", "signs" -> content()
+        "note", "postcard", "poem" -> Box(
+            Modifier.fillMaxWidth().shadow(6.dp, RoundedCornerShape(6.dp), spotColor = Color.Black.copy(alpha = 0.1f))
+                .background(Theme.tintSun, RoundedCornerShape(6.dp)).padding(18.dp),
+        ) { content() }
+        else -> Box(Modifier.fillMaxWidth().card(padding = 18.dp)) { content() }
     }
 }

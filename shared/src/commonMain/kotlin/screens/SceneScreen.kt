@@ -17,8 +17,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -365,9 +363,9 @@ private fun WordGrid(
 ) {
     val store = LocalCourseStore.current
     val progress = LocalProgressStore.current
-    val requesters = remember(scene.id) { List(scene.items.size) { BringIntoViewRequester() } }
+    val requesters = remember(scene.id) { List(scene.items.size) { ViewAnchor() } }
     LaunchedEffect(player.index, player.isPlaying) {
-        if (player.isPlaying && player.index < requesters.size) requesters[player.index].bringIntoView()
+        if (player.isPlaying && player.index < requesters.size) requesters[player.index].reveal()
     }
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         SegmentBar(T("How to learn"), listOf(false, true), cover, setCover) { if (it) T("Cover and say") else T("Listen and repeat") }
@@ -378,7 +376,7 @@ private fun WordGrid(
             style = Type.footnote, color = Theme.inkSoft,
         )
         CardGrid(minimum = 165.dp, spacing = 8.dp, count = scene.items.size) { i ->
-            Box(Modifier.bringIntoViewRequester(requesters[i])) {
+            Box(Modifier.viewAnchor(requesters[i])) {
                 WordRow(
                     i + 1, scene.items[i], selected == i, covered = isCovered(i),
                     speaking = player.isPlaying && player.index == i, heard = i in heard, tone = tone,

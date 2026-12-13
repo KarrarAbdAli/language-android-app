@@ -5,6 +5,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.automirrored.filled.Notes
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
@@ -67,5 +70,31 @@ fun symbol(name: String): ImageVector = when (name) {
     "ear.fill" -> Icons.Filled.Hearing
     "pencil" -> Icons.Outlined.Edit
     "arrow.right" -> Icons.AutoMirrored.Filled.ArrowForward
+    "arrow.counterclockwise" -> Icons.Filled.Replay
+    "arrow.uturn.backward" -> Icons.AutoMirrored.Filled.Undo
+    "building.columns" -> Icons.Outlined.AccountBalance
+    "checklist" -> Icons.Outlined.Checklist
+    "checkmark.square.fill" -> Icons.Filled.CheckBox
+    "square" -> Icons.Outlined.CheckBoxOutlineBlank
+    "chevron.down" -> Icons.Filled.KeyboardArrowDown
+    "chevron.up" -> Icons.Filled.KeyboardArrowUp
+    "chevron.up.chevron.down" -> Icons.Filled.UnfoldMore
+    "circle" -> Icons.Outlined.Circle
+    "largecircle.fill.circle" -> Icons.Filled.RadioButtonChecked
+    "circle.dashed" -> Icons.Outlined.RadioButtonUnchecked
+    "ellipsis.bubble.fill" -> Icons.Filled.Sms
+    "flask" -> Icons.Outlined.Science
+    "info.circle.fill" -> Icons.Filled.Info
+    "questionmark.circle" -> Icons.AutoMirrored.Outlined.HelpOutline
+    "person.crop.circle.fill" -> Icons.Filled.AccountCircle
+    "play.circle.fill" -> Icons.Filled.PlayCircle
+    "speaker.wave.3.fill" -> Icons.AutoMirrored.Filled.VolumeUp
+    "tablecells" -> Icons.Outlined.TableChart
+    "text.alignleft" -> Icons.AutoMirrored.Filled.Notes
+    "timer" -> Icons.Outlined.Timer
+    "wand.and.stars" -> Icons.Outlined.AutoFixHigh
+    "stop.fill" -> Icons.Filled.Stop
+    "stop.circle.fill" -> Icons.Filled.StopCircle
+    "mic.circle.fill" -> Icons.Filled.Mic
     else -> Icons.Outlined.Circle
 }

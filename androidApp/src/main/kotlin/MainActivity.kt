@@ -12,10 +12,20 @@ import com.karrarabdali.languages.data.Platform
 /// The app's only screen on Android: it shows `LanguageApp`, the same app the desktop shows.
 class MainActivity : ComponentActivity() {
     private val askLocalNetwork = registerForActivityResult(ActivityResultContracts.RequestPermission()) { show() }
+    /// The microphone, for the speaking lessons: asked the first time the learner records.
+    private var answer: ((Boolean) -> Unit)? = null
+    private val ask = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        answer?.invoke(granted)
+        answer = null
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Platform.start(applicationContext)
+        Platform.askPermission = { permission, done ->
+            answer = done
+            ask.launch(permission)
+        }
         enableEdgeToEdge()
         // While we build, the course is on the Mac on the home network: Android 17 asks first.
         if (needsLocalNetwork()) askLocalNetwork.launch(LOCAL_NETWORK) else show()

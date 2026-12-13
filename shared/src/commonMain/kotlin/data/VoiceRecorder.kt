@@ -1,0 +1,77 @@
+package com.karrarabdali.languages.data
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/// Records the learner saying a line and plays it back, so they can hear themselves next to the
+/// voice. The recording stays on the device, in the cache folder, and is replaced by the next one.
+class VoiceRecorder {
+    enum class State { Idle, Recording, Recorded, Denied }
+
+    var state by mutableStateOf(State.Idle)
+        private set
+    var playing by mutableStateOf(false)
+        private set
+    /// The longest recording, in seconds.
+    val limit: Double = 8.0
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var timer: Job? = null
+    private val path: String get() = "${Platform.cacheDir}/my-voice.m4a"
+
+    fun record() {
+        scope.launch {
+            Speaker.stop()
+            stopPlaying()
+            if (!VoiceIn.allowed()) {
+                state = State.Denied
+                return@launch
+            }
+            if (!VoiceIn.start(path)) {
+                state = State.Idle
+                return@launch
+            }
+            state = State.Recording
+            timer?.cancel()
+            timer = scope.launch {
+                delay((limit * 1000).toLong())
+                finish()
+            }
+        }
+    }
+
+    /// Stops recording and plays the recording back.
+    fun finish() {
+        if (state != State.Recording) return
+        timer?.cancel()
+        VoiceIn.stop()
+        state = State.Recorded
+        playMine()
+    }
+
+    fun playMine() {
+        if (state != State.Recorded || !Files.exists(path)) return
+        Speaker.stop()
+        playing = VoiceOut.play(path, 1.0, 0.0) { playing = false }
+    }
+
+    fun stopPlaying() {
+        if (playing) VoiceOut.stopPlaying()
+        playing = false
+    }
+
+    /// Back to nothing recorded, for the next line.
+    fun reset() {
+        timer?.cancel()
+        if (state == State.Recording) VoiceIn.stop()
+        stopPlaying()
+        if (state != State.Denied) state = State.Idle
+    }
+}

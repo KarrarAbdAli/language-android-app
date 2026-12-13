@@ -65,3 +65,18 @@ actual object VoiceOut {
     actual fun speak(text: String, language: String, rate: Double, pitch: Double, onRange: (TextRange) -> Unit, done: (Boolean) -> Unit) = done(false)
     actual fun stopSpeaking() {}
 }
+
+/// The desktop records nothing yet: the speaking lessons say the microphone is off.
+actual object VoiceIn {
+    actual suspend fun allowed(): Boolean = false
+    actual fun start(path: String): Boolean = false
+    actual fun stop() {}
+}
+
+actual object StreamOut {
+    actual fun play(url: String, done: () -> Unit) { done() }
+    actual fun pause() {}
+    actual fun stop() {}
+    actual fun position(): Double = 0.0
+    actual fun duration(): Double? = null
+}
