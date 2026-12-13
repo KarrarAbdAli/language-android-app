@@ -59,6 +59,8 @@ object PluralRule {
                     else -> if (m100 in 3..10) "few" else if (m100 in 11..99) "many" else "other"
                 }
             }
+            // 0 and 1 take the singular
+            "fr", "hi", "bn", "pt" -> if (n <= 1) "one" else "other"
             else -> if (n == 1) "one" else "other"
         }
     }

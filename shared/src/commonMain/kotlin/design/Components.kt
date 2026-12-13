@@ -44,6 +44,7 @@ import com.karrarabdali.languages.data.LocalCourseStore
 import com.karrarabdali.languages.data.LocalProgressStore
 import com.karrarabdali.languages.data.Speaker
 import com.karrarabdali.languages.data.T
+import com.karrarabdali.languages.models.CourseLevel
 import com.karrarabdali.languages.models.Level
 import kotlinx.coroutines.CancellationException
 import kotlin.math.roundToInt
@@ -88,13 +89,14 @@ fun Modifier.tappable(enabled: Boolean = true, label: String? = null, onClick: (
 
 /// A level as on the website's level tabs: a coloured stripe, the level, its name and how much is done.
 @Composable
-fun LevelCard(level: Level, name: String, fraction: Double, selected: Boolean) {
+fun LevelCard(level: Level, name: String, fraction: Double, selected: Boolean, fill: Boolean = false) {
     val scale by animateFloatAsState(if (selected) 1f else 0.97f, spring())
     val shape = RoundedCornerShape(20.dp)
     Row(
         Modifier
             .scale(scale)
-            .size(width = 150.dp, height = 112.dp)
+            // 150 wide in the scrolling row; `fill` takes the width it is given (the row of a wide window)
+            .then(if (fill) Modifier.fillMaxWidth().height(112.dp) else Modifier.size(width = 150.dp, height = 112.dp))
             .shadow(if (selected) 8.dp else 3.dp, shape, spotColor = Color.Black.copy(alpha = if (selected) 0.2f else 0.1f))
             .clip(shape)
             .background(Theme.card)
@@ -117,11 +119,43 @@ fun LevelCard(level: Level, name: String, fraction: Double, selected: Boolean) {
     }
 }
 
+/// How the level cards are laid out. Adaptive: when the window is wide enough (a desktop, a tablet),
+/// the six cards share the width in one row, centred; otherwise they scroll. Scrolling: always the
+/// scrolling row of 150 dp cards, the first design. Change `LevelStripStyle` to switch back.
+enum class LevelStripStyle { Adaptive, Scrolling }
+
+val levelStripStyle = LevelStripStyle.Adaptive
+
 /// The row of level cards at the top of every tab. Tapping a card changes the level everywhere.
 @Composable
 fun LevelStrip() {
     val store = LocalCourseStore.current
-    val progress = LocalProgressStore.current
+    val levels = store.course?.levels ?: emptyList()
+    if (levelStripStyle == LevelStripStyle.Scrolling) {
+        ScrollingLevels()
+        return
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // six cards of at least 116 dp (a tablet held upright fits them), the gaps and the side margins
+        val needed = 116.dp * levels.size + 12.dp * (levels.size - 1).coerceAtLeast(0) + 32.dp
+        if (levels.isEmpty() || maxWidth < needed) {
+            ScrollingLevels()
+        } else {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+            ) {
+                levels.forEach { level ->
+                    Box(Modifier.weight(1f, fill = false).widthIn(min = 116.dp, max = 260.dp)) { LevelTab(level, fill = true) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScrollingLevels() {
+    val store = LocalCourseStore.current
     val levels = store.course?.levels ?: emptyList()
     val state = rememberLazyListState()
     val chosen = levels.indexOfFirst { it.id == store.level }
@@ -131,22 +165,28 @@ fun LevelStrip() {
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        itemsIndexed(levels, key = { _, it -> it.id.rawValue }) { _, level ->
-            val name = store.levelName(level.id)
-            val fraction = progress.fraction(level)
-            val on = store.level == level.id
-            Box(
-                Modifier
-                    .clickable(role = Role.Tab) { store.level = level.id }
-                    .clearAndSetSemantics {
-                        contentDescription = T("{level}, {name}, {n}% done", mapOf("level" to level.id.rawValue, "name" to name, "n" to (fraction * 100).toInt()))
-                        selected = on
-                        role = Role.Tab
-                    },
-            ) {
-                LevelCard(level.id, name, fraction, on)
-            }
-        }
+        itemsIndexed(levels, key = { _, it -> it.id.rawValue }) { _, level -> LevelTab(level, fill = false) }
+    }
+}
+
+/// One level card that chooses its level, read as a tab.
+@Composable
+private fun LevelTab(level: CourseLevel, fill: Boolean) {
+    val store = LocalCourseStore.current
+    val progress = LocalProgressStore.current
+    val name = store.levelName(level.id)
+    val fraction = progress.fraction(level)
+    val on = store.level == level.id
+    Box(
+        Modifier
+            .clickable(role = Role.Tab) { store.level = level.id }
+            .clearAndSetSemantics {
+                contentDescription = T("{level}, {name}, {n}% done", mapOf("level" to level.id.rawValue, "name" to name, "n" to (fraction * 100).toInt()))
+                selected = on
+                role = Role.Tab
+            },
+    ) {
+        LevelCard(level.id, name, fraction, on, fill)
     }
 }
 

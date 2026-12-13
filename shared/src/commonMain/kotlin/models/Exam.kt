@@ -47,6 +47,8 @@ data class ExamPart(
     val cards: List<ExamCard>? = null,
     /// Official paper: the part's recording, played as one track as in the exam room.
     val audio: String? = null,
+    /// Official paper: our own copy of the recording, relative to the asset base. Played first.
+    val copy: String? = null,
     val points: Int? = null,
     /// Official paper: a line printed above the tasks.
     val lead: String? = null,

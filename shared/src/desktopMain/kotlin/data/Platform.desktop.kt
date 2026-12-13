@@ -254,7 +254,7 @@ actual object StreamOut {
     private var player: MediaPlayer? = null
     private var url: String? = null
 
-    actual fun play(url: String, done: () -> Unit) {
+    actual fun play(url: String, failed: () -> Unit, done: () -> Unit) {
         val current = player
         if (current != null && this.url == url) {
             current.play()
@@ -267,11 +267,11 @@ actual object StreamOut {
             player = p
             this.url = url
             p.setOnEndOfMedia { onUi { if (player === p) { stop(); done() } } }
-            p.setOnError { onUi { if (player === p) { stop(); done() } } }
+            p.setOnError { onUi { if (player === p) { stop(); failed() } } }
             p.play()
         } catch (e: Throwable) {
             stop()
-            done()
+            failed()
         }
     }
 

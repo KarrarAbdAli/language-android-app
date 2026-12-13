@@ -56,8 +56,8 @@ expect object VoiceIn {
 
 /// A long recording streamed from the web (an official exam part), played as one track.
 expect object StreamOut {
-    /// Starts or resumes `url`. `done` hears the end or a failure.
-    fun play(url: String, done: () -> Unit)
+    /// Starts or resumes `url`. `failed` hears that it cannot be played, `done` that it ended.
+    fun play(url: String, failed: () -> Unit, done: () -> Unit)
     fun pause()
     fun stop()
     /// Seconds played, and the whole length once known.

@@ -25,6 +25,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -58,23 +61,35 @@ fun PinnedPictureLayout(
     val contentScroller = remember(scroll) { ContentScroller(scroll) }
     LaunchedEffect(scrollKey) { scroll.scrollTo(0) }
     val scroller: @Composable (Modifier) -> Unit = { modifier ->
-        Box(
-            modifier.onGloballyPositioned { contentScroller.viewport = it }.verticalScroll(scroll),
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
-                CompositionLocalProvider(LocalContentScroller provides contentScroller) { content() }
+        Box(modifier) {
+            Box(
+                Modifier.fillMaxSize().onGloballyPositioned { contentScroller.viewport = it }.verticalScroll(scroll),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
+                    CompositionLocalProvider(LocalContentScroller provides contentScroller) { content() }
+                }
             }
+            // the content fades out as it scrolls up under the picture
+            Box(
+                Modifier.align(Alignment.TopCenter).fillMaxWidth().height(14.dp)
+                    .background(Brush.verticalGradient(listOf(Theme.paper, Theme.paper.copy(alpha = 0f)))),
+            )
         }
     }
+    // the picture on its stage: inset from the edges, round corners, a hairline edge and a soft shadow
+    val stage = RoundedCornerShape(22.dp)
+    val staged = Modifier
+        .shadow(4.dp, stage, spotColor = Color.Black.copy(alpha = 0.18f), ambientColor = Color.Black.copy(alpha = 0.08f))
+        .clip(stage)
+        .border(1.dp, Theme.hair, stage)
     BoxWithConstraints(modifier.fillMaxSize().paperBackground()) {
         if (sideBySide(maxWidth, maxHeight)) {
             // the picture as large as the height allows, but never more than about half the width
-            val width = minOf(maxWidth * 0.55f, maxHeight * aspect)
+            val width = maxOf(minOf(maxWidth * 0.55f - 24.dp, (maxHeight - 24.dp) * aspect), 0.dp)
             Row(Modifier.fillMaxSize()) {
-                Box(Modifier.width(width).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(width, width / aspect).clipToBounds()) { picture() }
-                    Box(Modifier.align(Alignment.CenterEnd).width(1.dp).fillMaxHeight().background(Theme.hair))
+                Box(Modifier.width(width + 24.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(width, width / aspect).then(staged)) { picture() }
                 }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     bar()
@@ -82,12 +97,15 @@ fun PinnedPictureLayout(
                 }
             }
         } else {
-            val target = if (keyboard) 0.dp else minOf(maxWidth / aspect, maxHeight * maxShare)
+            val inset = if (keyboard) 0.dp else 12.dp
+            val target = if (keyboard) 0.dp else minOf((maxWidth - inset * 2) / aspect, maxHeight * maxShare)
             val height by animateDpAsState(target)
             Column(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxWidth().height(height).clipToBounds()) {
+                Box(
+                    Modifier.padding(start = inset, end = inset, top = if (keyboard) 0.dp else 6.dp, bottom = if (keyboard) 0.dp else 8.dp)
+                        .fillMaxWidth().height(height).then(if (keyboard) Modifier.clipToBounds() else staged),
+                ) {
                     picture()
-                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(1.dp).background(Theme.hair))
                 }
                 bar()
                 scroller(Modifier.weight(1f).fillMaxWidth())

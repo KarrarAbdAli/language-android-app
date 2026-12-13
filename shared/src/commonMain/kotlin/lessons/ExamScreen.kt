@@ -269,7 +269,7 @@ private fun PartView(
         }
     }
     p.cards?.forEachIndexed { c, card -> SpeakingCard(card, c + 1, p.seconds ?: 60, whole = exam.official) }
-    p.audio?.let { OfficialAudio(it) }
+    p.audio?.let { OfficialAudio(listOfNotNull(p.copy?.let(store::asset), it)) }
     p.lead?.let { Text(it, style = Type.footnote, fontWeight = FontWeight.Black, color = Theme.ink) }
     val groups = p.groups ?: emptyList()
     groups.forEachIndexed { g, group ->

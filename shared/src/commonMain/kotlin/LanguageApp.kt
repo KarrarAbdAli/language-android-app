@@ -8,6 +8,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import com.karrarabdali.languages.data.CourseStore
 import com.karrarabdali.languages.data.LocalCourseStore
 import com.karrarabdali.languages.data.LocalProgressStore
@@ -27,7 +29,13 @@ fun LanguageApp() {
         val colors = if (dark) darkColorScheme(primary = Theme.accent, background = Theme.paper, surface = Theme.card, onSurface = Theme.ink, onBackground = Theme.ink)
         else lightColorScheme(primary = Theme.accent, background = Theme.paper, surface = Theme.card, onSurface = Theme.ink, onBackground = Theme.ink)
         MaterialTheme(colorScheme = colors) {
-            CompositionLocalProvider(LocalCourseStore provides store, LocalProgressStore provides progress) {
+            // a right-to-left base language (Arabic) mirrors the layout; Polish text still reads left to right
+            val rtl = store.catalog?.baseLanguages?.firstOrNull { it.code == store.lang }?.dir == "rtl"
+            CompositionLocalProvider(
+                LocalCourseStore provides store,
+                LocalProgressStore provides progress,
+                LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
+            ) {
                 RootView()
             }
         }

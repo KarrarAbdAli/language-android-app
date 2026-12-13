@@ -261,7 +261,7 @@ actual object StreamOut {
     private var ready = false
     private var wantPlay = false
 
-    actual fun play(url: String, done: () -> Unit) {
+    actual fun play(url: String, failed: () -> Unit, done: () -> Unit) {
         val current = player
         if (current != null && this.url == url) {
             wantPlay = true
@@ -283,12 +283,12 @@ actual object StreamOut {
                 if (wantPlay) it.start()
             }
             p.setOnCompletionListener { if (player === it) { stop(); done() } }
-            p.setOnErrorListener { mp, _, _ -> if (player === mp) { stop(); done() }; true }
+            p.setOnErrorListener { mp, _, _ -> if (player === mp) { stop(); failed() }; true }
             player = p
             p.prepareAsync()
         } catch (e: Exception) {
             stop()
-            done()
+            failed()
         }
     }
 

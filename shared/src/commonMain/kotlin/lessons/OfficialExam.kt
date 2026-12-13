@@ -54,14 +54,20 @@ import kotlinx.coroutines.delay
 import kotlin.math.max
 import kotlin.math.roundToLong
 
-/// The official recording of an exam part, streamed from the publisher's site and played as one track,
-/// as in the exam room: it holds every task with its instructions and pauses.
+/// The official recording of an exam part, played as one track, as in the exam room: it holds every
+/// task with its instructions and pauses. `urls`: our own copy first, then the publisher's link; when
+/// one cannot be played, the next one is tried.
 @Composable
-fun OfficialAudio(url: String) {
-    var playing by remember(url) { mutableStateOf(false) }
-    var now by remember(url) { mutableStateOf(0.0) }
-    var all by remember(url) { mutableStateOf<Double?>(null) }
-    DisposableEffect(url) { onDispose { StreamOut.stop() } }
+fun OfficialAudio(urls: List<String>) {
+    var playing by remember(urls) { mutableStateOf(false) }
+    var now by remember(urls) { mutableStateOf(0.0) }
+    var all by remember(urls) { mutableStateOf<Double?>(null) }
+    var which by remember(urls) { mutableStateOf(0) }
+    DisposableEffect(urls) { onDispose { StreamOut.stop() } }
+    fun start(i: Int) {
+        which = i
+        StreamOut.play(urls[i], failed = { if (i + 1 < urls.size) start(i + 1) else playing = false }) { playing = false }
+    }
     LaunchedEffect(playing) {
         while (playing) {
             now = StreamOut.position()
@@ -80,7 +86,7 @@ fun OfficialAudio(url: String) {
                             StreamOut.pause()
                         } else {
                             Speaker.stop()
-                            StreamOut.play(url) { playing = false }
+                            start(which)
                         }
                         playing = !playing
                     },

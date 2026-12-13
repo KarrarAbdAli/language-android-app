@@ -34,7 +34,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -541,6 +544,23 @@ private fun GameContent(
 // MARK: Alphabet
 
 /// The alphabet: every letter with its name and a word. The chosen letter stays big at the top.
+/// The example word with every place its letter appears in the accent colour, as on the website:
+/// ą marked in "ząb" for Ą, "ch" in "chleb".
+fun markedLetter(word: String, letter: String, accent: Color): AnnotatedString {
+    val plain = Markup.plain(word)
+    val low = plain.lowercase()
+    val key = letter.lowercase()
+    return buildAnnotatedString {
+        append(plain)
+        if (key.isEmpty() || low.length != plain.length) return@buildAnnotatedString
+        var i = low.indexOf(key)
+        while (i >= 0) {
+            addStyle(SpanStyle(color = accent, fontWeight = FontWeight.Black), i, i + key.length)
+            i = low.indexOf(key, i + key.length)
+        }
+    }
+}
+
 @Composable
 fun AlphabetScreen(unit: AlphabetUnit) {
     val store = LocalCourseStore.current
@@ -573,7 +593,7 @@ fun AlphabetScreen(unit: AlphabetUnit) {
                     .semantics { this.selected = on },
             ) {
                 Text(letter.l, style = badge(26.sp), fontWeight = FontWeight.Black, color = if (letter.special == true) Theme.accent else Theme.ink)
-                Text(Markup.plain(letter.w), style = Type.caption2, color = Theme.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(markedLetter(letter.w, letter.l, Theme.accent), style = Type.caption2, color = Theme.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -590,7 +610,7 @@ fun AlphabetScreen(unit: AlphabetUnit) {
                     )
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(letter.name, style = Type.headline, color = Theme.inkSoft)
-                        RichText(letter.w, style = display(24.sp), color = Theme.ink)
+                        Text(markedLetter(letter.w, letter.l, Theme.accent), style = display(24.sp), color = Theme.ink)
                         Text(letter.t(store.lang), style = Type.subheadline, color = Theme.inkSoft)
                         Text(letter.sound(store.lang), style = Type.footnote, color = Theme.ink, maxLines = 2)
                     }
