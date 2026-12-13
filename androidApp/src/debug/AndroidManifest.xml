@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only while we build: the course comes from the Mac over http on the home network (the
+     website's tools/serve-phone.py, or 10.0.2.2 from the emulator). Android 17 asks the learner
+     before an app reaches the local network. Release builds read the real server and need neither. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <application android:usesCleartextTraffic="true" />
+</manifest>

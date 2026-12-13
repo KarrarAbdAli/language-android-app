@@ -1,0 +1,228 @@
+package com.karrarabdali.languages.data
+
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.karrarabdali.languages.design.TextColours
+import com.karrarabdali.languages.models.*
+import com.russhwolf.settings.Settings
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+
+/// The course store of the screen tree, as `.environment(store)` in the iOS app.
+val LocalCourseStore = compositionLocalOf<CourseStore> { error("No CourseStore") }
+
+/// The course the app shows, loaded from the server and kept while the app runs, and the learner's
+/// choices (level, base language).
+class CourseStore {
+    sealed interface Phase {
+        data object Loading : Phase
+        data object Ready : Phase
+        data class Failed(val message: String) : Phase
+    }
+
+    private val settings = Settings()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    var phase by mutableStateOf<Phase>(Phase.Loading)
+        private set
+    var catalog by mutableStateOf<Catalog?>(null)
+        private set
+    var course by mutableStateOf<Course?>(null)
+        private set
+    var roles by mutableStateOf<Roles?>(null)
+        private set
+    var manifest by mutableStateOf<Manifest?>(null)
+        private set
+
+    private var langValue by mutableStateOf(settings.getString("lang", "en"))
+
+    /// The learner's base language: every translation is shown in it, with English as the fallback.
+    var lang: String
+        get() = langValue
+        set(value) {
+            val old = langValue
+            langValue = value
+            settings.putString("lang", value)
+            if (value != old) scope.launch { loadInterface() }
+        }
+
+    private var levelValue by mutableStateOf(Level.from(settings.getStringOrNull("level")) ?: Level.A1)
+
+    var level: Level
+        get() = levelValue
+        set(value) {
+            levelValue = value
+            settings.putString("level", value.rawValue)
+        }
+
+    /// The course being learned. Polish is the only one so far.
+    val code = "pl"
+    private val api = API()
+    private var assetBase = Server.root
+    private val units = Cache<CourseUnit>()
+    private val wordLists = Cache<WordList>()
+    private val lessons = Cache<Lesson>()
+    private val exams = Cache<Exam>()
+    private var lexiconValue: Lexicon? = null
+    private var examBankValue: ExamBank? = null
+    private var rulesValue: CourseRules? = null
+    private var grammarValue: GrammarData? = null
+
+    val currentLevel: CourseLevel? get() = course?.levels?.firstOrNull { it.id == level }
+    val voice: String get() = course?.voice ?: "pl-PL"
+    val readyLanguages: List<BaseLanguage> get() = catalog?.baseLanguages?.filter { it.ready } ?: emptyList()
+
+    /// The base language's own name, as in "English" or "Українська".
+    val langName: String get() = catalog?.baseLanguages?.firstOrNull { it.code == lang }?.native ?: "English"
+
+    /// The language being learned, named in the base language: "Polish", "Польська". Interface
+    /// text gets it through the `{lang}` slot of `T`.
+    val courseName: String
+        get() = course?.name?.invoke(lang) ?: catalog?.courses?.firstOrNull { it.code == code }?.name?.invoke(lang) ?: code
+
+    /// The level's name in the base language: Beginner, Elementary ...
+    fun levelName(level: Level): String =
+        catalog?.levels?.firstOrNull { it.id == level }?.name?.invoke(lang) ?: level.rawValue
+
+    /// Loads the manifest, the catalog, the roles and the course, all at once.
+    suspend fun load() {
+        phase = Phase.Loading
+        units.clear(); wordLists.clear(); lessons.clear(); exams.clear()
+        lexiconValue = null; rulesValue = null; textColoursValue = null; examBankValue = null
+        try {
+            coroutineScope {
+                val manifest = async { api.manifest() }
+                val catalog = async { api.catalog() }
+                val roles = async { api.roles() }
+                val course = async { api.course(code) }
+                this@CourseStore.manifest = manifest.await()
+                this@CourseStore.catalog = catalog.await()
+                this@CourseStore.roles = roles.await()
+                this@CourseStore.course = course.await()
+            }
+            assetBase = resolveUrl(api.manifestURL, manifest!!.assetBase)
+            loadInterface()
+            // the recordings are a bonus: without them every line uses the device's voice
+            val audio = runCatching { api.audio(code) }.getOrNull()
+            Speaker.recordings = audio?.let { Recordings(it, asset("assets/audio/$code/")) } ?: Recordings()
+            phase = Phase.Ready
+            // the word timings follow: until they are in, a recording lights up as a whole
+            if (audio != null) {
+                runCatching { api.timing(code) }.getOrNull()?.let {
+                    Speaker.recordings = Speaker.recordings.copy(timing = it.words)
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            phase = Phase.Failed(e.message ?: e.toString())
+        }
+    }
+
+    /// Loads the course again in the store's own time, so leaving the screen that asked does not
+    /// stop it (`Task { await store.load() }` in the iOS app).
+    fun reload() {
+        scope.launch { load() }
+    }
+
+    /// Loads the interface text for the base language, with English under it for anything missing,
+    /// as the website does. Without it the app shows its English.
+    suspend fun loadInterface() {
+        val lang = lang
+        val (en, here) = coroutineScope {
+            val english = async { runCatching { api.ui("en") }.getOrNull() }
+            val local = async { if (lang == "en") null else runCatching { api.ui(lang) }.getOrNull() }
+            english.await() to local.await()
+        }
+        if (lang != this.lang) return
+        Interface.use(english = en ?: emptyMap(), local = here ?: emptyMap(), lang = lang)
+        course?.let { Interface.course(it.name, it.nameIn) }
+    }
+
+    /// The full address of a picture or recording named in a course file (`assets/...`).
+    fun asset(path: String): String = assetBase + path.removePrefix("/")
+
+    suspend fun unit(id: String): CourseUnit = units.value(id) { api.unit(code, id) }
+
+    suspend fun scene(id: String): SceneUnit? = unit(id) as? SceneUnit
+
+    fun cachedUnit(id: String): CourseUnit? = units.cached(id)
+
+    suspend fun wordList(id: String): WordList = wordLists.value(id) { api.wordList(code, id) }
+
+    suspend fun lesson(id: String): Lesson = lessons.value(id) { api.lesson(code, id) }
+
+    suspend fun exam(id: String): Exam = exams.value(id) { api.exam(code, id) }
+
+    /// Every exam of the course, with the official papers after ours.
+    suspend fun examBank(): ExamBank = examBankValue ?: api.examBank(code).also { examBankValue = it }
+
+    suspend fun lexicon(): Lexicon = lexiconValue ?: api.lexicon(code).also { lexiconValue = it }
+
+    suspend fun rules(): CourseRules = rulesValue ?: api.rules(code).also { rulesValue = it }
+
+    /// The data the scene grammar labs use: the things to count at the market.
+    suspend fun grammarData(): GrammarData = grammarValue ?: api.grammarData(code).also { grammarValue = it }
+
+    fun role(key: String): Role? = roles?.roles?.get(key)
+
+    private var textColoursValue: TextColours? = null
+
+    /// What colours the learner's own text, as on the website: every scene word by its gender, the
+    /// lexicon's tags (v for verbs, pl for plurals, m f n), and the forms with a coloured ending.
+    /// Keys are lowercase.
+    suspend fun textColours(): TextColours {
+        textColoursValue?.let { return it }
+        val out = mutableMapOf<String, String>()
+        var ends: Map<String, List<FormEnding>> = emptyMap()
+        val ids = (course?.levels ?: emptyList()).flatMap { level -> level.vocabulary.filter { it.open }.map { it.id } }
+        for (id in ids) {
+            val scene = runCatching { scene(id) }.getOrNull() ?: continue
+            for (item in scene.items) item.g?.let { out[Markup.plain(item.w).lowercase()] = it.rawValue }
+        }
+        runCatching { lexicon() }.getOrNull()?.let { lexicon ->
+            for ((word, tag) in lexicon.tags) out[word.lowercase()] = tag
+            ends = lexicon.ends ?: emptyMap()
+        }
+        return TextColours(out, ends).also { textColoursValue = it }
+    }
+}
+
+/// Files loaded once and kept; two screens asking at the same time share one download.
+class Cache<Value> {
+    private val values = mutableMapOf<String, Value>()
+    private val running = mutableMapOf<String, CompletableDeferred<Value>>()
+
+    fun cached(id: String): Value? = values[id]
+
+    suspend fun value(id: String, load: suspend () -> Value): Value {
+        values[id]?.let { return it }
+        running[id]?.let { return it.await() }
+        val task = CompletableDeferred<Value>()
+        running[id] = task
+        try {
+            val value = load()
+            values[id] = value
+            task.complete(value)
+            return value
+        } catch (e: Exception) {
+            task.completeExceptionally(e)
+            throw e
+        } finally {
+            running.remove(id)
+        }
+    }
+
+    fun clear() {
+        values.clear()
+        running.clear()
+    }
+}

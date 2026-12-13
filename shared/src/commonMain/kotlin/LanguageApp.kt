@@ -1,0 +1,36 @@
+package com.karrarabdali.languages
+
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import com.karrarabdali.languages.data.CourseStore
+import com.karrarabdali.languages.data.LocalCourseStore
+import com.karrarabdali.languages.data.LocalProgressStore
+import com.karrarabdali.languages.data.ProgressStore
+import com.karrarabdali.languages.design.LocalDark
+import com.karrarabdali.languages.design.Theme
+import com.karrarabdali.languages.screens.RootView
+
+/// The app, the same on Android and the desktop: the course store and the learner's progress for
+/// every screen, the website's colours, and the root view. As LanguageApp.swift in the iOS app.
+@Composable
+fun LanguageApp() {
+    val store = remember { CourseStore() }
+    val progress = remember { ProgressStore() }
+    val dark = isSystemInDarkTheme()
+    CompositionLocalProvider(LocalDark provides dark) {
+        val colors = if (dark) darkColorScheme(primary = Theme.accent, background = Theme.paper, surface = Theme.card, onSurface = Theme.ink, onBackground = Theme.ink)
+        else lightColorScheme(primary = Theme.accent, background = Theme.paper, surface = Theme.card, onSurface = Theme.ink, onBackground = Theme.ink)
+        MaterialTheme(colorScheme = colors) {
+            CompositionLocalProvider(LocalCourseStore provides store, LocalProgressStore provides progress) {
+                RootView()
+            }
+        }
+    }
+    LaunchedEffect(Unit) { store.reload() }
+}

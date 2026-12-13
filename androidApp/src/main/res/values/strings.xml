@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The brand is still to be chosen: only here and in the store listing. -->
+    <string name="app_name">Langjoy</string>
+</resources>

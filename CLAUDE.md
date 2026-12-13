@@ -1,0 +1,74 @@
+# The Android app: notes for Claude Code
+
+The Android app (and later the Windows app) of the picture-dictionary language course. The course
+content lives in the website repo, `../Languages Website`; the app reads its `site/api/v1` over HTTP.
+The models and rules are in `docs/api.md` and `schema/` there.
+
+This app is a port of the iOS app, `../Language iOS App`, and must stay its mirror: the same files,
+the same type and function names, the same comments where they still fit. Read the iOS file first,
+then write or change the Kotlin file of the same name. A feature is added to both apps.
+
+## Mirroring the iOS app
+
+| iOS | Here |
+|---|---|
+| `LanguageApp/Models/X.swift` | `shared/src/commonMain/kotlin/models/X.kt` |
+| `LanguageApp/Data/X.swift` | `.../data/X.kt` (+ `Platform` for what differs by system) |
+| `LanguageApp/Design/X.swift` | `.../design/X.kt` |
+| `LanguageApp/Screens/X.swift` | `.../screens/X.kt` |
+| `LanguageApp/Lessons/X.swift`, `Quiz/X.swift` | `.../lessons/X.kt`, `.../quiz/X.kt` |
+| `struct` | `data class`; `let x: T?` is `val x: T? = null` |
+| `enum` with cases that carry values (Pic, Question, Lesson, CourseUnit, UIText) | `sealed interface`; the structs implement it, a `TreeSerializer` picks the case |
+| `enum Level: String` | `enum class Level` with `@SerialName("A1")` and `rawValue` |
+| `Localized` and `t(lang)` | `Localized` with `t(lang)` (operator invoke) and `only(lang)` |
+| `@Observable` store in `.environment` | class with `mutableStateOf` fields, given by `LocalCourseStore` / `LocalProgressStore` |
+| `struct SomeView: View` | `@Composable fun SomeView(...)` |
+| `NavigationLink(value:)`, `.navigationDestination(for:)` | `NavigationLink(value)`, the `when (link)` in `RootView.kt`'s `TabRoot` |
+| `.task { }` | `LaunchedEffect(key) { }`; `Task { }` for work that must outlive the screen goes to a store's own scope (`store.reload()`) |
+| `Image(systemName: "clock")` | `Icon(symbol("clock"), ...)`: `design/Symbols.kt` maps the SF Symbol names |
+| `.buttonStyle(.primary)`, `.secondary` | `PrimaryButton`, `SecondaryButton` |
+| `UserDefaults` | `Settings()` (multiplatform-settings), the same keys |
+| `NSRange` | `TextRange` (UTF-16 offsets, as on iOS) |
+
+## Rules
+
+- Course data is never copied into the app. It comes from the server through `data/API.kt`, and
+  pictures through `data/ImageStore.kt`. The server address is set only in `data/Server.kt` and
+  `Platform.standardServer`.
+- `models/` mirrors the website's `schema/*.schema.json` and the iOS models. Those files use Kotlin
+  and kotlinx.serialization only. When a schema changes, change the model here and in the iOS app,
+  and run `./tools/check-models.sh`.
+- Interface text is plain, short English written through `T("...")` (`data/Interface.kt`), never a
+  bare string, reusing the website's wording. A new text goes into the website's `ui/en.json` and
+  `ui/uk.json`; `./tools/check-models.sh` lists any that are missing. Only the temporary server
+  screen stays in English.
+- Every screen must work in light and dark mode, on a small phone (360 dp wide), on a tablet, and
+  with TalkBack: give icon buttons a label (`tappable(label = ...)`), mark headings and selected chips.
+- Pictures never take taps: the card or button around them does.
+- Each screen gets its data through `AsyncContent`, which loads from `CourseStore` and shows a
+  spinner or a "Try again" message.
+- No secrets in the repo.
+- The official exam papers are shown for review only: the State Commission has not given permission
+  yet (the website's docs/official-exams.md). Remind the team before any Google Play release.
+
+## What is ported
+
+Done: all models (decoded against every course file), the data layer, the design pieces the tabs
+use, the four tabs, settings. Next, in this order: SceneScreen and SceneGames, WordListScreen,
+ReviewScreen, the quiz (QuizModel, QuizView), LessonScreen with Story, ReadAlong and PlayerBar,
+TalkAndWrite with VoiceRecorder, GrammarScreen and UnitGrammar, ExamScreen and OfficialExam. Until
+then those screens are placeholders in the files of the same name.
+
+## Build and check
+
+- Serve the course: in `../Languages Website`, `python3 -m http.server 8765 -d site --bind 127.0.0.1`.
+  The emulator reaches it at `http://10.0.2.2:8765/`.
+- JDK: Android Studio's own, `export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`.
+- Build and install: `./gradlew :androidApp:installDebug`; run on the emulator with
+  `adb shell am start -n com.karrarabdali.languages/.MainActivity`.
+- `./tools/check-models.sh` after any change to models, data or interface text.
+
+## Git
+
+One branch, `main`, pushed straight to GitHub (`KarrarAbdAli/language-android-app`). Commits are in
+Karrar's name, with no Claude co-author line.
