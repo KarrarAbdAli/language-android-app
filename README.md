@@ -1,6 +1,6 @@
 # Language Android app
 
-The Android app of the picture-dictionary language course, and later the Windows app. It reads the
+The Android app and the Windows app of the picture-dictionary language course. They read the
 same course files as the website and the iPhone app: the website repo's `site/api/v1` (see
 `docs/api.md` there). Nothing of the course is copied into the app.
 
@@ -34,7 +34,26 @@ On a real Android phone on the same Wi-Fi: run `python3 tools/serve-phone.py` in
 (it prints the address), turn on Developer options and USB debugging on the phone, connect it, and
 press Run. If the printed address is not the app's, tap Settings > Server address in the app.
 
-The same code builds for the desktop (Windows later); its window app comes with the Windows step.
+## The Windows app
+
+The same screens, in a desktop window (`desktopApp`). On the Mac, for trying it while building:
+
+```bash
+./gradlew :desktopApp:run
+```
+
+It reads the course from `http://127.0.0.1:8765/`. On a Windows PC on the same Wi-Fi, run
+`python3 tools/serve-phone.py` in the website folder and type the address it prints in Settings >
+Server address.
+
+The installers (`Langjoy-0.1.0.exe` and `.msi`) can only be built on Windows. GitHub builds them: on
+the repo's Actions tab, pick "Windows app" and press "Run workflow" (or push a tag such as `v0.1.0`).
+When it finishes, the run's Artifacts box has `windows-installers.zip`. They install for the one
+user, with no administrator, and add a Start menu entry and a desktop shortcut. They are not signed
+yet, so Windows SmartScreen warns the first time ("More info" > "Run anyway"); a code-signing
+certificate removes that before a public release.
+
+The Mac app is not built from here: it is the iOS app's own Mac version (`../Language iOS App`).
 
 ## What is where
 
@@ -52,7 +71,9 @@ shared/src/commonMain/kotlin/   the app, the same on Android and the desktop
               screens, settings
   lessons/    listening, reading, speaking, writing, grammar and exam screens
 shared/src/androidMain/kotlin/  Android's part of Platform (MediaPlayer, TextToSpeech, files)
-shared/src/desktopMain/kotlin/  the desktop's part (Windows later)
+shared/src/desktopMain/kotlin/  the desktop's part: JavaFX plays the recordings, Windows' voice
+                                (PowerShell) says the rest, Java Sound records
+desktopApp/                     the Windows app: the window, its icon, the installer settings
 shared/src/desktopTest/kotlin/  DecodeCheck: decodes every course file with the models
 androidApp/                     the Android app: MainActivity, the manifest, the app's name
 tools/

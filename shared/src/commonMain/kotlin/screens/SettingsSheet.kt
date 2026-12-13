@@ -69,13 +69,13 @@ fun SettingsSheet(onClose: () -> Unit) {
         FormSection(
             T("Voice"),
             footer = if (recordings.narrators.isEmpty() || voice == VoiceChoice.system)
-                T("For a clearer system voice on Android: Settings > System > Languages > Text-to-speech output, and install a {lang} voice.")
-            else T("Recorded lines play in this voice. Lines not recorded yet use the phone's own {lang} voice."),
+                Platform.voiceTip()
+            else T("Recorded lines play in this voice. Lines not recorded yet use the device's own {lang} voice."),
         ) {
             if (recordings.narrators.isEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(16.dp)) {
                     Icon(symbol("waveform"), null, tint = Theme.accent)
-                    Text(T("Recorded voices are on the way. Until then the app uses the phone's own {lang} voice."), style = Type.callout, color = Theme.ink)
+                    Text(T("Recorded voices are on the way. Until then the app uses the device's own {lang} voice."), style = Type.callout, color = Theme.ink)
                 }
             } else {
                 for (n in recordings.narrators) CheckRow(n.name, voice == n.id) { chooseVoice(n.id) }
@@ -116,7 +116,7 @@ fun SettingsSheet(onClose: () -> Unit) {
         AlertDialog(
             onDismissRequest = { confirmReset = false },
             title = { Text(T("Reset all progress?")) },
-            text = { Text(T("Every heard word, finished lesson and exam score on this phone is cleared.")) },
+            text = { Text(T("Every heard word, finished lesson and exam score on this device is cleared.")) },
             confirmButton = { TextButton({ progress.reset(); confirmReset = false }) { Text(T("Reset"), color = Theme.bad) } },
             dismissButton = { TextButton({ confirmReset = false }) { Text(T("Cancel"), color = Theme.ink) } },
             containerColor = Theme.card,

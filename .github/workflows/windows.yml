@@ -1,0 +1,30 @@
+# Builds the Windows app's installers (Langjoy-<version>.exe and .msi) on a Windows machine.
+# Run it from the repo's Actions tab (Windows app > Run workflow), or push a tag like v0.1.0.
+# The installers are in the run's "Artifacts" box, as windows-installers.zip.
+name: Windows app
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  installers:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build the installers
+        shell: bash
+        run: ./gradlew --no-configuration-cache :desktopApp:packageExe :desktopApp:packageMsi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installers
+          path: |
+            desktopApp/build/compose/binaries/main/exe/*.exe
+            desktopApp/build/compose/binaries/main/msi/*.msi
+          if-no-files-found: error

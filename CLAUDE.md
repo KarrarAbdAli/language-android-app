@@ -1,6 +1,6 @@
 # The Android app: notes for Claude Code
 
-The Android app (and later the Windows app) of the picture-dictionary language course. The course
+The Android app and the Windows app of the picture-dictionary language course. The course
 content lives in the website repo, `../Languages Website`; the app reads its `site/api/v1` over HTTP.
 The models and rules are in `docs/api.md` and `schema/` there.
 
@@ -71,12 +71,36 @@ Things that work differently from iOS, on purpose:
 - `LoadedImage` centres what it holds. Anything placed by offsets on top of a picture (pins, dots)
   goes in a `Box(Modifier.matchParentSize())` so its offsets start at the picture's corner.
 - `RichText` puts an ellipsis only on text with a line limit; other text always wraps whole.
+- On a wide window (840 dp and more: the desktop, a tablet held sideways) the four tabs are a rail
+  on the left instead of a bar at the bottom.
+
+## The Windows app
+
+`desktopApp/` starts the shared app in a desktop window; `shared/src/desktopMain` is the desktop's
+part of `Platform`:
+
+- Recordings (mp3) and the official exam recordings play with JavaFX's media player (Java alone plays
+  no mp3). Its jars carry the native parts of one system, picked by the system the build runs on.
+- Lines with no recording are said by Windows' own voice: a small C# helper through PowerShell,
+  compiled once into the cache folder, which reports each word. On a Mac, `say` stands in.
+- The learner's voice is recorded with Java Sound into a wav file.
+- Alt+Left and the mouse's back button go back a screen (`DesktopBack`); the title bar follows
+  Windows' dark mode.
+- Installers are built on Windows only: `.github/workflows/windows.yml` runs
+  `packageExe packageMsi` and keeps them as the run's artifact. Keep `upgradeUuid` in
+  `desktopApp/build.gradle.kts` for good: Windows knows a new version of the app by it.
+- The Mac app is the iOS app's Mac version, never this one.
+
+None of the Windows-only parts (the voice, the dark title bar, the installer) can be tried on the Mac:
+try them on a Windows PC after a change.
 
 ## Build and check
 
 - Serve the course: in `../Languages Website`, `python3 -m http.server 8765 -d site --bind 127.0.0.1`.
   The emulator reaches it at `http://10.0.2.2:8765/`.
 - JDK: Android Studio's own, `export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`.
+  It has no `jpackage`, so installers are built on GitHub (see The Windows app).
+- The Windows app on the Mac: `./gradlew :desktopApp:run`.
 - Build and install: `./gradlew :androidApp:installDebug`; run on the emulator with
   `adb shell am start -n com.karrarabdali.languages/.MainActivity`.
 - `./tools/check-models.sh` after any change to models, data or interface text.

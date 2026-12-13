@@ -53,6 +53,9 @@ actual object Platform {
             config { cache(Cache(File(context.cacheDir, "http"), 1L shl 30)) }
         }
     }
+
+    actual fun voiceTip(): String =
+        T("For a clearer system voice on Android: Settings > System > Languages > Text-to-speech output, and install a {lang} voice.")
 }
 
 actual object Files {
@@ -211,6 +214,7 @@ actual object VoiceOut {
 /// Records with MediaRecorder. The microphone permission is asked through the activity
 /// (`Platform.askPermission`, set by MainActivity).
 actual object VoiceIn {
+    actual val fileType = "m4a"
     private var recorder: MediaRecorder? = null
 
     actual suspend fun allowed(): Boolean {

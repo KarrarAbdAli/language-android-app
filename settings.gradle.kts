@@ -15,6 +15,6 @@ dependencyResolutionManagement {
     }
 }
 
-// shared: the whole app (screens, data, models), for Android now and Windows later.
-// androidApp: starts it on Android.
-include(":shared", ":androidApp")
+// shared: the whole app (screens, data, models), for Android and Windows.
+// androidApp: starts it on Android. desktopApp: starts it on Windows and packs the installer.
+include(":shared", ":androidApp", ":desktopApp")

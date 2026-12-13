@@ -24,7 +24,10 @@ class VoiceRecorder {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var timer: Job? = null
-    private val path: String get() = "${Platform.cacheDir}/my-voice.m4a"
+    /// Each take gets its own file of ten, so a new take never writes over one the player may still
+    /// hold open (Windows does not let an open file be written).
+    private var take = 0
+    private val path: String get() = "${Platform.cacheDir}/my-voice-${take % 10}.${VoiceIn.fileType}"
 
     fun record() {
         scope.launch {
@@ -34,6 +37,7 @@ class VoiceRecorder {
                 state = State.Denied
                 return@launch
             }
+            take += 1
             if (!VoiceIn.start(path)) {
                 state = State.Idle
                 return@launch

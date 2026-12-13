@@ -15,6 +15,8 @@ expect object Platform {
     val cacheDir: String
     /// The web client, with a disk cache of 1 GB so course files and pictures stay between launches.
     fun httpClient(): HttpClient
+    /// Where to get a better system voice on this kind of device, for Settings.
+    fun voiceTip(): String
 }
 
 /// Small file helpers on the platform's file system.
@@ -43,9 +45,11 @@ expect object VoiceOut {
 
 /// The platform's microphone: the learner records a line to hear it next to the voice.
 expect object VoiceIn {
+    /// The kind of file a recording is: m4a (AAC in MPEG-4) on Android, wav on the desktop.
+    val fileType: String
     /// Asks for the microphone if needed; true when it may be used.
     suspend fun allowed(): Boolean
-    /// Starts recording to `path` (AAC in MPEG-4). False when it cannot start.
+    /// Starts recording to `path`, a file of `fileType`. False when it cannot start.
     fun start(path: String): Boolean
     fun stop()
 }

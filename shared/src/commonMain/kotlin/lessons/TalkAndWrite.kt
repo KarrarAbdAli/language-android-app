@@ -643,7 +643,7 @@ fun YourTurnCard(
         }
         Text(
             if (recorder.state == VoiceRecorder.State.Denied) T("The microphone is off for Langjoy. Turn it on in Settings to record, or just say it aloud.")
-            else T("Record yourself and compare. The recording stays on your phone."),
+            else T("Record yourself and compare. The recording stays on this device."),
             style = Type.footnote, color = Theme.inkSoft,
         )
         Box(Modifier.padding(top = 2.dp)) {

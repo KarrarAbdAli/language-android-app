@@ -16,6 +16,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -67,36 +70,73 @@ fun RootView() {
             // Each tab keeps its own stack of screens, as each iOS tab has its own NavigationStack.
             val stacks = remember { Tab.entries.associateWith { Navigator() } }
             val nav = stacks.getValue(tab)
-            Column(Modifier.fillMaxSize().paperBackground()) {
-                Box(Modifier.weight(1f)) {
-                    CompositionLocalProvider(LocalNavigator provides nav) {
-                        TabRoot(tab.title()) {
-                            when (tab) {
-                                Tab.Vocabulary -> VocabularyTab()
-                                Tab.Grammar -> GrammarTab()
-                                Tab.Skills -> SkillsTab()
-                                Tab.Exams -> ExamsTab()
-                            }
+            val choose = { t: Tab -> if (t == tab) nav.stack.clear() else tab = t }
+            val page = @Composable {
+                CompositionLocalProvider(LocalNavigator provides nav) {
+                    TabRoot(tab.title()) {
+                        when (tab) {
+                            Tab.Vocabulary -> VocabularyTab()
+                            Tab.Grammar -> GrammarTab()
+                            Tab.Skills -> SkillsTab()
+                            Tab.Exams -> ExamsTab()
                         }
                     }
                 }
-                // inside a scene, list, lesson or exam the tab bar steps aside to give the picture and the work room
-                if (nav.stack.isEmpty()) {
-                    NavigationBar(containerColor = Theme.card, tonalElevation = 0.dp) {
-                        for (t in Tab.entries) {
-                            NavigationBarItem(
-                                selected = t == tab,
-                                onClick = { if (t == tab) nav.stack.clear() else tab = t },
-                                icon = { Icon(symbol(t.symbol), null) },
-                                label = { Text(t.title(), fontSize = 11.sp, maxLines = 1) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = Theme.accent,
-                                    selectedTextColor = Theme.accent,
-                                    indicatorColor = Theme.accent.copy(alpha = 0.12f),
-                                    unselectedIconColor = Theme.inkSoft,
-                                    unselectedTextColor = Theme.inkSoft,
-                                ),
-                            )
+            }
+            // inside a scene, list, lesson or exam the tabs step aside to give the picture and the work room
+            val tabsShown = nav.stack.isEmpty()
+            BoxWithConstraints(Modifier.fillMaxSize().paperBackground()) {
+                if (maxWidth >= 840.dp) {
+                    // a wide window (a desktop, a tablet held sideways): the tabs in a rail on the left
+                    Row(Modifier.fillMaxSize()) {
+                        if (tabsShown) {
+                            NavigationRail(
+                                containerColor = Theme.card,
+                                modifier = Modifier.fillMaxHeight(),
+                                windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start),
+                            ) {
+                                Spacer(Modifier.height(12.dp))
+                                for (t in Tab.entries) {
+                                    NavigationRailItem(
+                                        selected = t == tab,
+                                        onClick = { choose(t) },
+                                        icon = { Icon(symbol(t.symbol), null) },
+                                        label = { Text(t.title(), fontSize = 12.sp, maxLines = 1) },
+                                        colors = NavigationRailItemDefaults.colors(
+                                            selectedIconColor = Theme.accent,
+                                            selectedTextColor = Theme.accent,
+                                            indicatorColor = Theme.accent.copy(alpha = 0.12f),
+                                            unselectedIconColor = Theme.inkSoft,
+                                            unselectedTextColor = Theme.inkSoft,
+                                        ),
+                                    )
+                                }
+                            }
+                            Box(Modifier.width(1.dp).fillMaxHeight().background(Theme.hair))
+                        }
+                        Box(Modifier.weight(1f).fillMaxHeight()) { page() }
+                    }
+                } else {
+                    Column(Modifier.fillMaxSize()) {
+                        Box(Modifier.weight(1f)) { page() }
+                        if (tabsShown) {
+                            NavigationBar(containerColor = Theme.card, tonalElevation = 0.dp) {
+                                for (t in Tab.entries) {
+                                    NavigationBarItem(
+                                        selected = t == tab,
+                                        onClick = { choose(t) },
+                                        icon = { Icon(symbol(t.symbol), null) },
+                                        label = { Text(t.title(), fontSize = 11.sp, maxLines = 1) },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = Theme.accent,
+                                            selectedTextColor = Theme.accent,
+                                            indicatorColor = Theme.accent.copy(alpha = 0.12f),
+                                            unselectedIconColor = Theme.inkSoft,
+                                            unselectedTextColor = Theme.inkSoft,
+                                        ),
+                                    )
+                                }
+                            }
                         }
                     }
                 }

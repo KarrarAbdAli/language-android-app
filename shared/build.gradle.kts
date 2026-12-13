@@ -6,6 +6,18 @@ plugins {
     alias(libs.plugins.composeCompiler)
 }
 
+/// The system JavaFX's native parts are for: the one this build runs on, as an installer is
+/// always built on its own system (Windows installers on Windows).
+val javafxPlatform: String = run {
+    val os = System.getProperty("os.name").lowercase()
+    val arm = System.getProperty("os.arch") in setOf("aarch64", "arm64")
+    when {
+        "win" in os -> "win"
+        "mac" in os -> if (arm) "mac-aarch64" else "mac"
+        else -> if (arm) "linux-aarch64" else "linux"
+    }
+}
+
 // The whole app: models, data, design, screens, lessons, quiz. The same folders as the iOS app's
 // LanguageApp/. commonMain runs everywhere; androidMain and desktopMain hold only what each system
 // does its own way (sound, the device voice, the microphone, where files go).
@@ -49,6 +61,10 @@ kotlin {
             dependencies {
                 implementation(compose.desktop.currentOs)
                 implementation(libs.kotlinx.coroutines.swing)
+                // JavaFX's media player plays the recordings (mp3) and the exam recordings streamed
+                // from the web; Java alone plays no mp3. Its jars hold the native parts of one system.
+                val fx = libs.versions.javafx.get()
+                for (module in listOf("base", "graphics", "media")) implementation("org.openjfx:javafx-$module:$fx:$javafxPlatform")
             }
         }
         val desktopTest by getting {
