@@ -67,6 +67,7 @@ object Type {
     val subheadline = TextStyle(fontSize = 15.sp)
     val footnote = TextStyle(fontSize = 13.sp)
     val caption = TextStyle(fontSize = 12.sp)
+    val caption2 = TextStyle(fontSize = 11.sp)
     val mono = FontFamily.Monospace
 }
 

@@ -1,5 +1,6 @@
 package com.karrarabdali.languages.design
 
+import com.russhwolf.settings.Settings
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
@@ -529,3 +530,31 @@ fun EmptyNote(text: String, symbol: String = "sparkles") {
 
 /// A shape for the clip of a picture card's corners.
 fun rounded(radius: Dp): Shape = RoundedCornerShape(radius)
+
+// MARK: Settings kept on the device
+
+/// A setting kept on the device that a screen reads and changes, like SwiftUI's @AppStorage:
+/// `var cover by rememberStored("scene.cover", false)`.
+@Composable
+fun rememberStored(key: String, default: Boolean): MutableState<Boolean> = remember(key) {
+    val settings = Settings()
+    Stored(mutableStateOf(settings.getBoolean(key, default))) { settings.putBoolean(key, it) }
+}
+
+@Composable
+fun rememberStored(key: String, default: String): MutableState<String> = remember(key) {
+    val settings = Settings()
+    Stored(mutableStateOf(settings.getString(key, default))) { settings.putString(key, it) }
+}
+
+private class Stored<T>(private val state: MutableState<T>, private val write: (T) -> Unit) : MutableState<T> {
+    override var value: T
+        get() = state.value
+        set(value) {
+            state.value = value
+            write(value)
+        }
+
+    override fun component1(): T = value
+    override fun component2(): (T) -> Unit = { value = it }
+}

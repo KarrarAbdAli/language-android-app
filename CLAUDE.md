@@ -24,10 +24,11 @@ then write or change the Kotlin file of the same name. A feature is added to bot
 | `@Observable` store in `.environment` | class with `mutableStateOf` fields, given by `LocalCourseStore` / `LocalProgressStore` |
 | `struct SomeView: View` | `@Composable fun SomeView(...)` |
 | `NavigationLink(value:)`, `.navigationDestination(for:)` | `NavigationLink(value)`, the `when (link)` in `RootView.kt`'s `TabRoot` |
+| `.onChange(of:)` | do the work where the value is changed, or `snapshotFlow { }.drop(1)` for a value a class changes |
 | `.task { }` | `LaunchedEffect(key) { }`; `Task { }` for work that must outlive the screen goes to a store's own scope (`store.reload()`) |
 | `Image(systemName: "clock")` | `Icon(symbol("clock"), ...)`: `design/Symbols.kt` maps the SF Symbol names |
 | `.buttonStyle(.primary)`, `.secondary` | `PrimaryButton`, `SecondaryButton` |
-| `UserDefaults` | `Settings()` (multiplatform-settings), the same keys |
+| `UserDefaults`, `@AppStorage("key")` | `Settings()` (multiplatform-settings), the same keys; `var x by rememberStored("key", default)` |
 | `NSRange` | `TextRange` (UTF-16 offsets, as on iOS) |
 
 ## Rules
@@ -53,11 +54,17 @@ then write or change the Kotlin file of the same name. A feature is added to bot
 
 ## What is ported
 
-Done: all models (decoded against every course file), the data layer, the design pieces the tabs
-use, the four tabs, settings. Next, in this order: SceneScreen and SceneGames, WordListScreen,
-ReviewScreen, the quiz (QuizModel, QuizView), LessonScreen with Story, ReadAlong and PlayerBar,
-TalkAndWrite with VoiceRecorder, GrammarScreen and UnitGrammar, ExamScreen and OfficialExam. Until
-then those screens are placeholders in the files of the same name.
+Done: all models (decoded against every course file), the data layer with ReadAlong (the player),
+the four tabs, settings, and the scene screen: SceneCanvas (dots, pinch and zoom buttons),
+PinnedPictureLayout, PlayerBar and Loupe, the word list with Listen and repeat and Cover and say,
+the three games (SceneGames), and the alphabet. The website's gender symbols are drawn from
+`design/Assets.kt`, which stands in for the iOS app's Assets.xcassets. The quiz pieces the games use
+(QuizResult, ResultCard, OptionButton, LetterKeys) are in `quiz/QuizView.kt`.
+
+Next, in this order: WordListScreen, ReviewScreen, the rest of the quiz (QuizModel, QuizView),
+LessonScreen with Story and ReadAlong text, TalkAndWrite with VoiceRecorder, GrammarScreen and
+UnitGrammar, ExamScreen and OfficialExam. Until then those screens are placeholders in the files of
+the same name.
 
 ## Build and check
 

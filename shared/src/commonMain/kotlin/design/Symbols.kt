@@ -2,6 +2,7 @@ package com.karrarabdali.languages.design
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
@@ -50,5 +51,21 @@ fun symbol(name: String): ImageVector = when (name) {
     "eye" -> Icons.Outlined.Visibility
     "gamecontroller" -> Icons.Outlined.SportsEsports
     "waveform" -> Icons.Outlined.GraphicEq
+    "backward.fill" -> Icons.Filled.FastRewind
+    "forward.fill" -> Icons.Filled.FastForward
+    "magnifyingglass" -> Icons.Filled.Search
+    "plus.magnifyingglass" -> Icons.Filled.ZoomIn
+    "arrow.down.right.and.arrow.up.left" -> Icons.Filled.CloseFullscreen
+    "link" -> Icons.Filled.Link
+    "checkmark.circle" -> Icons.Outlined.CheckCircle
+    "xmark.circle.fill" -> Icons.Filled.Cancel
+    "arrow.clockwise" -> Icons.Filled.Refresh
+    "keyboard" -> Icons.Outlined.Keyboard
+    "hand.tap" -> Icons.Outlined.TouchApp
+    "textformat" -> Icons.Filled.Abc
+    "ear" -> Icons.Outlined.Hearing
+    "ear.fill" -> Icons.Filled.Hearing
+    "pencil" -> Icons.Outlined.Edit
+    "arrow.right" -> Icons.AutoMirrored.Filled.ArrowForward
     else -> Icons.Outlined.Circle
 }

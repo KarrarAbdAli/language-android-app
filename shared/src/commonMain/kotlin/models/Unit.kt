@@ -12,6 +12,8 @@ import kotlinx.serialization.json.jsonPrimitive
 @Serializable(with = CourseUnitSerializer::class)
 sealed interface CourseUnit {
     val id: String
+    /// The unit's name in the course language: "Na targu".
+    val title: String
 }
 
 object CourseUnitSerializer : TreeSerializer<CourseUnit>("CourseUnit") {
@@ -31,7 +33,7 @@ data class SceneUnit(
     val level: Level,
     /// Order in the course.
     val n: Int,
-    val title: String,
+    override val title: String,
     val t: Localized,
     val img: String,
     val thumb: String,
@@ -67,7 +69,7 @@ data class AlphabetUnit(
     val kind: String,
     val level: Level,
     val n: Int,
-    val title: String,
+    override val title: String,
     val t: Localized,
     val intro: Localized,
     val letters: List<Letter>,

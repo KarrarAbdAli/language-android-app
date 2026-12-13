@@ -24,6 +24,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -267,4 +268,16 @@ fun FlagView(colors: List<String>, vertical: Boolean = false, modifier: Modifier
             Column(stripes) { colors.forEach { Box(Modifier.weight(1f).fillMaxWidth().background(hex(it))) } }
         }
     }
+}
+
+/// The website's gender symbol for m, f, n or p, in its colour from roles.json.
+@Composable
+fun GenderMark(key: String, size: Dp = 16.dp) {
+    val store = LocalCourseStore.current
+    val role = store.role(key) ?: return
+    val vector = role.symbol?.let { Assets.symbol(it) } ?: return
+    Icon(
+        vector, role.name(store.lang), tint = role.composeColor,
+        modifier = Modifier.size(size),
+    )
 }

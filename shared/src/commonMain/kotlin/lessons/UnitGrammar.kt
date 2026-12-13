@@ -21,3 +21,10 @@ fun UnitGrammarScreen(link: UnitGrammarLink) {
         EmptyNote("This screen is coming to Android next.", symbol = "sparkles")
     }
 }
+
+/// The grammar lab of a picture scene, as on the website's scene page: rules with examples to hear,
+/// a lab to try them, then a practice round. Coming to Android next.
+@Composable
+fun UnitGrammarView(scene: SceneUnit) {
+    EmptyNote("This screen is coming to Android next.", symbol = "sparkles")
+}
