@@ -75,6 +75,10 @@ actual object Files {
     }
 
     actual fun exists(path: String): Boolean = File(path).exists()
+
+    actual fun delete(path: String) {
+        File(path).takeIf { it.isFile }?.delete()
+    }
 }
 
 /// Plays recordings with JavaFX's media player, and says lines with the system's own voice: Windows'
@@ -114,9 +118,11 @@ actual object VoiceOut {
 
     actual fun speak(text: String, language: String, rate: Double, pitch: Double, onRange: (TextRange) -> Unit, done: (Boolean) -> Unit) {
         stopSpeaking()
+        // "en-GB#1" asks Android for another voice of the accent; here the accent's voice says it
+        val lang = language.substringBefore('#')
         val command = when (DesktopOs.current) {
-            DesktopOs.Windows -> WindowsVoice.command(text, language, rate)
-            DesktopOs.Mac -> MacVoice.command(text, language, rate)
+            DesktopOs.Windows -> WindowsVoice.command(text, lang, rate)
+            DesktopOs.Mac -> MacVoice.command(text, lang, rate)
             DesktopOs.Other -> null
         }
         if (command == null) return done(false)

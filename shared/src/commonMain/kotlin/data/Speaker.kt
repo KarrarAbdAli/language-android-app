@@ -166,6 +166,18 @@ object Speaker {
         return done.await()
     }
 
+    /// Says text in the device's voice for `language` (a speaker of an exam's recording, `ExamCast`;
+    /// "en-GB#1" is another voice of that accent) and returns when it has been said (true) or was
+    /// stopped (false). Exam recordings are never the course narrator's.
+    suspend fun speakAs(text: String, language: String, pitch: Double = 1.0): Boolean {
+        stop()
+        val plain = spoken(text)
+        val done = CompletableDeferred<Boolean>()
+        waiting = done
+        start(plain, language, pitch)
+        return done.await()
+    }
+
     fun stop() {
         turn += 1
         onWord = null

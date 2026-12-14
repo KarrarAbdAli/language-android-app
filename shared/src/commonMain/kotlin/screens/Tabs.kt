@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -320,19 +321,25 @@ fun OfficialExams(level: Level) {
     LaunchedEffect(Unit) { bank = runCatching { store.examBank() }.getOrNull() }
     val b = bank ?: return
     val official = b.official ?: return
+    val links = official.links
+    if (!links.isNullOrEmpty()) {
+        // a course whose official tests we only link to (IELTS, TOEFL): one card per free page
+        val mine = links.filter { it.levels?.contains(level) ?: true }
+        if (mine.isEmpty()) return
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            OfficialHeader(official, level)
+            Text(
+                T("These tests are on the official sites and open in a new tab. We link to them and do not copy them."),
+                style = Type.footnote, fontWeight = FontWeight.SemiBold, color = Theme.ink,
+                modifier = Modifier.fillMaxWidth().background(Theme.ink.copy(alpha = 0.05f), RoundedCornerShape(14.dp)).padding(12.dp),
+            )
+            CardGrid(minimum = 320.dp, spacing = 12.dp, count = mine.size) { OfficialLinkCard(mine[it], level) }
+        }
+        return
+    }
     val list = b.official(level)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.padding(top = 18.dp).semantics { heading() },
-        ) {
-            Dash(Modifier.weight(1f))
-            Text(T("Official exams").uppercase(), style = Type.caption, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = Theme.inkSoft, maxLines = 1)
-            Dash(Modifier.weight(1f))
-        }
-        Text(T("Official {level} exams", mapOf("level" to level.rawValue)), style = display(20.sp, FontWeight.Bold), color = Theme.ink)
-        Text(official.about(store.lang), style = Type.subheadline, color = Theme.inkSoft)
+        OfficialHeader(official, level)
         if (official.rights != ExamBank.Rights.Approved) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -355,6 +362,45 @@ fun OfficialExams(level: Level) {
             Text(T("For children and young people"), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Theme.ink, modifier = Modifier.padding(top = 8.dp))
             CardGrid(minimum = 320.dp, spacing = 12.dp, count = young.size) { OfficialExamCard(young[it]) }
         }
+    }
+}
+
+@Composable
+private fun OfficialHeader(official: ExamBank.Official, level: Level) {
+    val store = LocalCourseStore.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.padding(top = 18.dp).semantics { heading() },
+    ) {
+        Dash(Modifier.weight(1f))
+        Text(T("Official exams").uppercase(), style = Type.caption, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = Theme.inkSoft, maxLines = 1)
+        Dash(Modifier.weight(1f))
+    }
+    Text(T("Official {level} exams", mapOf("level" to level.rawValue)), style = display(20.sp, FontWeight.Bold), color = Theme.ink)
+    Text(official.about(store.lang), style = Type.subheadline, color = Theme.inkSoft)
+}
+
+/// A test maker's free practice page (IELTS, TOEFL): a row like our mock exams that opens the page in
+/// the browser. We link to these tests and never copy them.
+@Composable
+private fun OfficialLinkCard(link: ExamBank.Link, level: Level) {
+    val store = LocalCourseStore.current
+    val uri = LocalUriHandler.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = Modifier.fillMaxWidth().card(padding = 14.dp, radius = 18.dp)
+            .tappable(label = link.title(store.lang) + ". " + T("Open the test")) { runCatching { uri.openUri(link.url) } },
+    ) {
+        Box(Modifier.size(52.dp).background(level.tone.copy(alpha = 0.15f), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+            Icon(symbol("building.columns.fill"), null, tint = level.tone, modifier = Modifier.size(24.dp))
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(link.title(store.lang), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Theme.ink)
+            link.about?.let { Text(it(store.lang), style = Type.subheadline, color = Theme.inkSoft) }
+        }
+        Icon(symbol("link"), null, tint = Theme.inkSoft, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -384,8 +430,13 @@ fun ExamRow(id: String, title: String, level: Level, open: Boolean, symbol: Stri
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Theme.ink)
             val best = progress.examBest(id)
+            val band = progress.examBand(id)
             when {
                 !open -> Text(T("comingSoon"), style = Type.subheadline, color = Theme.inkSoft)
+                band != null -> Text(
+                    T(if (band.second == "toefl") "xm.bestScore" else "xm.bestBand", mapOf("n" to ExamBands.text(band.first))),
+                    style = Type.subheadline, color = Theme.good,
+                )
                 best != null -> Text(T("Best: {n}%", n = kotlin.math.round(best * 100).toInt()), style = Type.subheadline, color = Theme.good)
                 else -> Text(T("Not taken yet"), style = Type.subheadline, color = Theme.inkSoft)
             }

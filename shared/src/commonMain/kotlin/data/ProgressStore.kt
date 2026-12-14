@@ -94,9 +94,11 @@ class ProgressStore(course: String = "pl") {
         save()
     }
 
-    fun examScore(id: String, score: Double) {
+    /// `band` and `scale`: a full practice test also keeps its best score on the test's own scale.
+    fun examScore(id: String, score: Double, band: Double? = null, scale: String? = null) {
         val exam = progress.exams[id] ?: ExamProgress(best = 0.0)
-        val next = exam.copy(best = maxOf(exam.best, score), last = score, t = now())
+        var next = exam.copy(best = maxOf(exam.best, score), last = score, t = now())
+        if (band != null) next = next.copy(band = maxOf(exam.band ?: 0.0, band), scale = scale)
         progress = progress.copy(exams = progress.exams + (id to next))
         practised()
         save()
@@ -123,6 +125,11 @@ class ProgressStore(course: String = "pl") {
     fun lessonDone(id: String): Boolean = progress.lessons[id]?.done == true
     fun stars(id: String): Int = progress.lessons[id]?.best ?: 0
     fun examBest(id: String): Double? = progress.exams[id]?.best
+    /// A full practice test's best score on its scale, and the scale.
+    fun examBand(id: String): Pair<Double, String>? {
+        val e = progress.exams[id] ?: return null
+        return e.band?.let { it to (e.scale ?: "ielts") }
+    }
     /// Scene words of these units answered wrong last time: the daily review asks them first.
     fun missed(units: List<String>): Int {
         val prefixes = units.map { "$it:" }

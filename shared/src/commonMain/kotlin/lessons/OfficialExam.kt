@@ -154,10 +154,14 @@ fun ExamGroupView(
     showSet: Boolean = false,
     answers: SnapshotStateMap<String, String>,
     texts: SnapshotStateMap<String, String>,
+    /// A full practice test's recordings (voices, play once); null on an official paper.
+    listen: ExamListening? = null,
 ) {
     val store = LocalCourseStore.current
     val pool = group.options ?: emptyList()
-    val isWriting = group.words != null || group.prompt != null
+    val isWriting = group.isWriting
+    /// TOEFL: the questions wait until the recording has been heard.
+    val waiting = listen != null && listen.questionsAfter && group.script != null && key !in listen.heard
     // The bank words the examples used, struck out as on the paper (the first of each).
     val struck = remember(group) {
         val used = GapText.gap.findAll(group.text ?: "").mapNotNull { it.groups[2]?.value?.lowercase() }.toMutableList()
@@ -199,12 +203,21 @@ fun ExamGroupView(
         // a writing task's text is the notice printed above its instruction (an advert, a letter)
         val text = group.text
         if (text != null && isWriting) {
-            Text(
-                text.replace("\n\n", "\n"), fontSize = 17.sp, color = Theme.ink,
-                modifier = Modifier.fillMaxWidth().dashedBorder(Theme.inkSoft.copy(alpha = 0.6f), 12.dp).padding(12.dp),
-            )
+            // paragraphs a little apart, so the posts of a class discussion stand apart
+            Column(
+                Modifier.fillMaxWidth().dashedBorder(Theme.inkSoft.copy(alpha = 0.6f), 12.dp).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                for (para in text.split("\n\n")) Text(para, fontSize = 17.sp, color = Theme.ink)
+            }
         }
         Text(group.task, style = Type.callout, fontWeight = FontWeight.SemiBold, color = Theme.ink)
+        val script = group.script
+        if (script != null && listen != null) {
+            ScriptPlayer(key, script, T("xm.playLine"), listen)
+        } else if (listen != null && listen.once && (group.items ?: emptyList()).any { it.say != null }) {
+            Text(T("xm.onceNote"), style = Type.footnote, color = Theme.inkSoft)
+        }
         group.note?.let { note ->
             val hair = Theme.hair
             Text(
@@ -212,7 +225,7 @@ fun ExamGroupView(
                 modifier = Modifier.drawBehind { drawRect(hair, size = Size(3.dp.toPx(), size.height)) }.padding(start = 10.dp),
             )
         }
-        group.img?.let { FitImage(it, 440.dp, 340.dp, radius = 14.dp, label = T("The picture printed with the task.")) }
+        group.img?.let { FitImage(it, 440.dp, 340.dp, radius = 14.dp, label = group.alt?.invoke(store.lang) ?: T("The picture printed with the task.")) }
         group.example?.let { Text(it, style = Type.callout, fontStyle = FontStyle.Italic, color = Theme.inkSoft) }
         group.texts?.forEach { t ->
             Text(
@@ -244,7 +257,9 @@ fun ExamGroupView(
                 }
             }
         }
-        if (text != null && !isWriting) {
+        if (group.letters == true) {
+            LetterGapText(group, key, answers, Modifier.fillMaxWidth().card())
+        } else if (text != null && !isWriting) {
             GapText(text, Modifier.fillMaxWidth().card()) { answers["$key.$it"] }
         }
         group.src?.let { Text(it, style = Type.caption, color = Theme.inkSoft) }
@@ -279,7 +294,19 @@ fun ExamGroupView(
         if (group.prompt != null || group.words != null) {
             ExamWriting("$key-w", group.prompt ?: "", null, group.words, emptyList(), texts)
         }
-        group.items?.forEach { item ->
+        if (waiting) Text(T("xm.after"), style = Type.footnote, color = Theme.inkSoft)
+        // the missing letters are typed in the text itself
+        (if (waiting || group.letters == true) emptyList() else group.items ?: emptyList()).forEach { item ->
+            val say = item.say
+            if (say != null && listen != null) {
+                // Listen and Choose a Response: the line each item answers, in one of the cast's voices
+                val order = listen.cast.order
+                val who = if (order.isEmpty()) null else order[item.n % order.size]
+                ScriptPlayer(
+                    "$key.${item.n}", listOf(ExamLine(who = who, say = say)), T("xm.playLine") + " ${item.number}", listen,
+                    note = false, modifier = Modifier.padding(top = 6.dp),
+                )
+            }
             item.head?.let { Text(it, style = Type.footnote, fontWeight = FontWeight.Black, color = inkSoft, modifier = Modifier.padding(top = 4.dp)) }
             // an example with nothing to ask or choose is filled in in the text
             val hidden = item.example == true && item.q == null && item.img == null && item.text == null && item.opts == null && group.text != null
@@ -513,6 +540,7 @@ fun ExamItemRow(
                     }
                 }
             }
+            item.chunks != null -> ChunkPicker(item.chunks, answer, setAnswer)
             item.model != null -> {
                 // an answer in the learner's own words: compared with the key's after the paper
                 AnswerField(answer ?: "", { setAnswer(it) }, label, singleLine = false, minLines = 2)

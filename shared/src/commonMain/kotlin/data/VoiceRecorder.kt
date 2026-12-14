@@ -12,22 +12,27 @@ import kotlinx.coroutines.launch
 
 /// Records the learner saying a line and plays it back, so they can hear themselves next to the
 /// voice. The recording stays on the device, in the cache folder, and is replaced by the next one.
-class VoiceRecorder {
+/// An exam answer has its own `file` (played back later, at the rating step) and its own `limit`.
+class VoiceRecorder(
+    /// The longest recording, in seconds.
+    val limit: Double = 8.0,
+    private val file: String? = null,
+    private val playBack: Boolean = true,
+) {
     enum class State { Idle, Recording, Recorded, Denied }
 
     var state by mutableStateOf(State.Idle)
         private set
     var playing by mutableStateOf(false)
         private set
-    /// The longest recording, in seconds.
-    val limit: Double = 8.0
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var timer: Job? = null
     /// Each take gets its own file of ten, so a new take never writes over one the player may still
     /// hold open (Windows does not let an open file be written).
     private var take = 0
-    private val path: String get() = "${Platform.cacheDir}/my-voice-${take % 10}.${VoiceIn.fileType}"
+    val path: String get() = file?.let { "${Platform.cacheDir}/$it.${VoiceIn.fileType}" }
+        ?: "${Platform.cacheDir}/my-voice-${take % 10}.${VoiceIn.fileType}"
 
     fun record() {
         scope.launch {
@@ -51,13 +56,13 @@ class VoiceRecorder {
         }
     }
 
-    /// Stops recording and plays the recording back.
+    /// Stops recording and plays the recording back (unless it is an exam answer).
     fun finish() {
         if (state != State.Recording) return
         timer?.cancel()
         VoiceIn.stop()
         state = State.Recorded
-        playMine()
+        if (playBack) playMine()
     }
 
     fun playMine() {

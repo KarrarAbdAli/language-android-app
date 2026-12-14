@@ -11,7 +11,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.SnapshotStateMap
@@ -20,25 +23,35 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.karrarabdali.languages.data.Files
 import com.karrarabdali.languages.data.LocalCourseStore
 import com.karrarabdali.languages.data.LocalProgressStore
+import com.karrarabdali.languages.data.Platform
 import com.karrarabdali.languages.data.Speaker
 import com.karrarabdali.languages.data.T
+import com.karrarabdali.languages.data.VoiceIn
+import com.karrarabdali.languages.data.VoiceRecorder
 import com.karrarabdali.languages.design.*
 import com.karrarabdali.languages.models.*
 import com.karrarabdali.languages.screens.ScreenBar
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.time.TimeMark
@@ -59,11 +72,20 @@ fun ExamScreen(entry: ExamEntry) {
 
 private data class OwnAnswer(val key: String, val label: String, val item: ExamItem)
 
+/// One part's score on a full test's scale, with how it was reached.
+private data class PartScore(val part: Int, val score: Double, val note: String)
+
 /// Points as printed: 5, or 2.5 with one decimal.
 private fun points(x: Double): String {
     val r = (x * 10).roundToInt()
     return if (r % 10 == 0) "${r / 10}" else "${r / 10}.${r % 10}"
 }
+
+/// The file a full test's speaking card is recorded to, in the cache folder: one a card, replaced when
+/// the test starts again.
+private fun clipName(exam: Exam, part: Int, card: Int) = "exam-${exam.id}-$part-$card"
+
+private fun clipPath(exam: Exam, part: Int, card: Int) = "${Platform.cacheDir}/${clipName(exam, part, card)}.${VoiceIn.fileType}"
 
 @Composable
 fun ExamBody(exam: Exam) {
@@ -81,6 +103,14 @@ fun ExamBody(exam: Exam) {
     /// The learner has rated their own answers and sees the result.
     var selfDone by remember(exam.id) { mutableStateOf(false) }
     var started by remember { mutableStateOf(TimeSource.Monotonic.markNow()) }
+    /// Full test: the second stage taken in each two-stage part (lower or upper), by part.
+    val taken = remember(exam.id) { mutableStateMapOf<Int, String>() }
+    /// Full test: recordings play once, as in the real test (the learner may turn this off first).
+    var onceOn by remember(exam.id) { mutableStateOf(true) }
+    var listen by remember(exam.id) { mutableStateOf<ExamListening?>(null) }
+    /// Full test: the learner's rating of each writing task and of the speaking, by unit, then criterion.
+    val ratings = remember(exam.id) { mutableStateMapOf<String, Map<Int, Double>>() }
+    var rateDone by remember(exam.id) { mutableStateOf(false) }
     val scroll = rememberScrollState()
 
     LaunchedEffect(part) {
@@ -88,11 +118,38 @@ fun ExamBody(exam: Exam) {
         started = TimeSource.Monotonic.markNow()
         scroll.scrollTo(0)
     }
-    LaunchedEffect(selfDone) { scroll.scrollTo(0) }
+    LaunchedEffect(selfDone, rateDone) { scroll.scrollTo(0) }
+    // the second stage of a part comes on the same clock
+    LaunchedEffect(taken.toMap()) {
+        Speaker.stop()
+        scroll.scrollTo(0)
+    }
+
+    /// The marks of some of a part's tasks: a task's points shared by its items (10 gaps for 5 points
+    /// are half a point each).
+    fun marks(groups: List<ExamGroup>, p: Int): Pair<Double, Double> {
+        var right = 0.0
+        var total = 0.0
+        for (group in groups) {
+            val items = group.marked.filter { it.keyed }
+            // an extra task is marked but not counted, as on the paper's key
+            if (items.isEmpty() || group.extra != null) continue
+            // an item may print its own points (0,5 p.); the others share what is left of the task's
+            val own = items.sumOf { it.points ?: 0.0 }
+            val slots = items.sumOf { if (it.points == null) it.slots else 0 }
+            val each = if (slots > 0) ((group.points ?: (own + slots)) - own) / slots else 0.0
+            for (item in items) {
+                val key = "$p-${group.n}.${item.n}"
+                val worth = item.points?.let { it / item.slots } ?: each
+                total += worth * item.slots
+                right += worth * item.score(letters[key], rated[key], group.limit)
+            }
+        }
+        return right to total
+    }
 
     /// Right answers out of every task with options (writing and speaking are checked by the learner),
-    /// and on an official paper every item the key covers, marked as on the paper: a task's points are
-    /// shared by its items (10 gaps for 5 points are half a point each).
+    /// and on an official paper every item the key covers, marked as on the paper.
     fun marked(): Pair<Double, Double> {
         var right = 0.0
         var total = 0.0
@@ -101,21 +158,9 @@ fun ExamBody(exam: Exam) {
                 total += 1
                 if (answers["$p-$t"] == task.a) right += 1
             }
-            for (group in prt.groups ?: emptyList()) {
-                val items = group.marked.filter { it.keyed }
-                // an extra task is marked but not counted, as on the paper's key
-                if (items.isEmpty() || group.extra != null) continue
-                // an item may print its own points (0,5 p.); the others share what is left of the task's
-                val own = items.sumOf { it.points ?: 0.0 }
-                val slots = items.sumOf { if (it.points == null) it.slots else 0 }
-                val each = if (slots > 0) ((group.points ?: (own + slots)) - own) / slots else 0.0
-                for (item in items) {
-                    val key = "$p-${group.n}.${item.n}"
-                    val worth = item.points?.let { it / item.slots } ?: each
-                    total += worth * item.slots
-                    right += worth * item.score(letters[key], rated[key])
-                }
-            }
+            val (r, all) = marks(prt.live(taken[p]), p)
+            right += r
+            total += all
         }
         return right to total
     }
@@ -127,7 +172,7 @@ fun ExamBody(exam: Exam) {
 
     /// Answers in the learner's own words, each to compare with the key's and rate.
     val own: List<OwnAnswer> = exam.parts.flatMapIndexed { p, prt ->
-        (prt.groups ?: emptyList()).flatMap { group ->
+        prt.live(taken[p]).flatMap { group ->
             group.marked.mapNotNull { item ->
                 val key = "$p-${group.n}.${item.n}"
                 val mine = letters[key]
@@ -136,6 +181,61 @@ fun ExamBody(exam: Exam) {
             }
         }
     }
+
+    /// What the learner rates at the end on the official criteria: each writing task of a part with
+    /// criteria, or the speaking part as a whole.
+    val units: List<RateUnit> = exam.parts.indices.flatMap { i ->
+        val p = exam.parts[i]
+        if (p.criteria == null) emptyList()
+        else {
+            val writing = p.live(taken[i]).filter { it.isWriting }
+            if (writing.isEmpty()) listOf(RateUnit(i, null)) else writing.map { RateUnit(i, it) }
+        }
+    }
+
+    /// A unit's score: the mean of its criteria; one left unrated counts at its lowest level.
+    fun unitScore(u: RateUnit): Double {
+        val criteria = exam.parts[u.part].criteria ?: emptyList()
+        if (criteria.isEmpty()) return 0.0
+        return criteria.withIndex().sumOf { (k, c) -> ratings[u.id]?.get(k) ?: c.lowest } / criteria.size
+    }
+
+    /// Each part's score on the test's scale: marked answers through the part's table, rated tasks by
+    /// the learner's ratings (weighted, so IELTS Task 2 counts twice), to the nearest half band.
+    val partScores: List<PartScore> = if (exam.scale == null) emptyList() else exam.parts.indices.mapNotNull { i ->
+        val p = exam.parts[i]
+        val bits = mutableListOf<Pair<Double, Double>>()
+        var note = ""
+        val (r, all) = marks(p.live(taken[i]), i)
+        if (all > 0) {
+            val table = p.route?.let { if (taken[i] == "upper") it.upper else it.lower } ?: p.bands
+            bits.add((table?.let { ExamBands.lookup(it, r) } ?: (1 + (exam.top - 1) * r / all)) to 1.0)
+            note = T("{right} of {total}", mapOf("right" to points(r), "total" to points(all)))
+        }
+        for (u in units) if (u.part == i) bits.add(unitScore(u) to (u.group?.weight ?: 1.0))
+        if (bits.isEmpty()) null
+        else {
+            val score = ExamBands.half(bits.sumOf { it.first * it.second } / bits.sumOf { it.second })
+            if (all == 0.0) note = T("xm.yourRating") else if (bits.size > 1) note += " + " + T("xm.yourRating")
+            PartScore(i, score, note)
+        }
+    }
+    /// The overall score: the parts' mean, to the nearest half.
+    val band: Double? = if (partScores.isEmpty()) null else ExamBands.half(partScores.sumOf { it.score } / partScores.size)
+
+    /// Keeps the result: a full test's score on its scale, the others' share right.
+    fun save() {
+        if (exam.scale != null && band != null) progress.examScore(exam.id, band / exam.top, band, exam.scale)
+        else if (!unmarked) progress.examScore(exam.id, share)
+    }
+
+    /// Forgets the last attempt's recordings of this test.
+    fun clearClips() {
+        exam.parts.forEachIndexed { i, p -> p.cards?.indices?.forEach { k -> Files.delete(clipPath(exam, i, k)) } }
+    }
+
+    fun clips(p: Int): Map<Int, String> =
+        (exam.parts[p].cards ?: emptyList()).indices.associateWith { clipPath(exam, p, it) }.filterValues { Files.exists(it) }
 
     Column(Modifier.fillMaxSize().paperBackground()) {
         if (part >= 0 && part < exam.parts.size) {
@@ -162,28 +262,64 @@ fun ExamBody(exam: Exam) {
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 when {
-                    part < 0 -> Overview(exam) {
+                    part < 0 -> Overview(exam, onceOn, { onceOn = it }) {
                         answers.clear()
                         texts.clear()
                         letters.clear()
                         rated.clear()
                         selfDone = false
+                        taken.clear()
+                        ratings.clear()
+                        rateDone = false
+                        listen = if (exam.cast != null) ExamListening(exam, onceOn) else null
+                        clearClips()
                         part = 0
                     }
-                    part < exam.parts.size -> PartView(exam, part, answers, texts, letters) {
+                    part < exam.parts.size -> PartView(
+                        exam, part, answers, texts, letters, taken[part], listen,
+                        clip = { c -> clipName(exam, part, c) },
+                        stage2 = {
+                            // the first stage decides the second: the harder one with at least route.at right
+                            val index = part
+                            val route = exam.parts[index].route ?: return@PartView
+                            val (r, all) = marks(exam.parts[index].live(null).filter { it.stage == "router" }, index)
+                            taken[index] = if (all > 0 && r / all >= route.at) "upper" else "lower"
+                        },
+                    ) {
                         val index = part
                         part = index + 1
-                        // answers in the learner's own words are rated first; the score is kept after that
-                        if (index + 1 == exam.parts.size && own.isEmpty() && !unmarked) progress.examScore(exam.id, share)
+                        // answers in the learner's own words, writing and speaking are rated first; the score is kept after that
+                        if (index + 1 == exam.parts.size && own.isEmpty() && units.isEmpty()) save()
                     }
-                    !own.isEmpty() && !selfDone -> {
+                    own.isNotEmpty() && !selfDone -> {
                         SelfCheck(own, letters, rated)
                         PrimaryButton(T("See my result")) {
                             selfDone = true
-                            if (!unmarked) progress.examScore(exam.id, share)
+                            if (units.isEmpty()) save()
                         }
                     }
-                    else -> ExamResult(exam, answers, letters, right, total, unmarked, share) { part = -1 }
+                    units.isNotEmpty() && !rateDone -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(T("Before your result").uppercase(), style = Type.caption, fontWeight = FontWeight.Black, color = Theme.inkSoft)
+                            Text(T("xm.rateTitle"), style = display(24.sp), color = Theme.ink, modifier = Modifier.semantics { heading() })
+                            Text(T("xm.rateIntro"), style = Type.subheadline, color = Theme.inkSoft)
+                        }
+                        for (u in units) {
+                            key(u.id) {
+                                RateUnitView(
+                                    exam, u,
+                                    text = u.group?.let { texts["${u.part}-${it.n}-w"] } ?: "",
+                                    clips = if (u.group == null) clips(u.part) else emptyMap(),
+                                    ratings = ratings[u.id] ?: emptyMap(),
+                                ) { k, v -> ratings[u.id] = (ratings[u.id] ?: emptyMap()) + (k to v) }
+                            }
+                        }
+                        PrimaryButton(T("See my result")) {
+                            rateDone = true
+                            save()
+                        }
+                    }
+                    else -> ExamResult(exam, answers, letters, right, total, unmarked, share, taken, partScores, band) { part = -1 }
                 }
             }
         }
@@ -193,10 +329,19 @@ fun ExamBody(exam: Exam) {
 // MARK: Overview
 
 @Composable
-private fun Overview(exam: Exam, start: () -> Unit) {
+private fun Overview(exam: Exam, once: Boolean, setOnce: (Boolean) -> Unit, start: () -> Unit) {
     val store = LocalCourseStore.current
     val progress = LocalProgressStore.current
+    if (exam.scale != null) {
+        Text(T("xm.kicker").uppercase(), style = Type.caption, fontWeight = FontWeight.Black, color = Theme.inkSoft)
+    }
     Text(exam.title(store.lang), style = display(28.sp), color = Theme.ink, modifier = Modifier.semantics { heading() })
+    if (exam.scale != null) {
+        // the whole test's minutes, to the nearest five
+        val all = (exam.parts.sumOf { it.minutes } / 5.0).roundToInt() * 5
+        Text(T("xm.full", all), style = Type.subheadline, color = Theme.ink)
+        Text(T("xm.scoreNote"), style = Type.subheadline, color = Theme.inkSoft)
+    }
     if (exam.official) {
         exam.name?.let { Text(it, style = Type.headline, color = Theme.inkSoft) }
         Text(
@@ -228,8 +373,25 @@ private fun Overview(exam: Exam, start: () -> Unit) {
             Pill(T("{n} min", p.minutes), symbol = "clock")
         }
     }
-    progress.examBest(exam.id)?.let { best ->
+    val band = progress.examBand(exam.id)
+    val best = progress.examBest(exam.id)
+    if (band != null) {
+        Text(
+            T(if (band.second == "toefl") "xm.bestScore" else "xm.bestBand", mapOf("n" to ExamBands.text(band.first))),
+            style = Type.subheadline, fontWeight = FontWeight.SemiBold, color = Theme.good,
+        )
+    } else if (best != null) {
         Text(T("Your best score: {n}%", (best * 100).roundToInt()), style = Type.subheadline, fontWeight = FontWeight.SemiBold, color = Theme.good)
+    }
+    if (exam.parts.any { it.once == true }) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().card(padding = 12.dp, radius = 16.dp)
+                .toggleable(once, role = Role.Switch, onValueChange = setOnce),
+        ) {
+            Text(T("xm.once"), style = Type.subheadline, fontWeight = FontWeight.SemiBold, color = Theme.ink, modifier = Modifier.weight(1f))
+            Switch(checked = once, onCheckedChange = null, colors = SwitchDefaults.colors(checkedTrackColor = Theme.accent))
+        }
     }
     PrimaryButton(T("Start the exam"), onClick = start)
     exam.source?.let { OfficialFiles(it) }
@@ -244,6 +406,12 @@ private fun PartView(
     answers: SnapshotStateMap<String, Int>,
     texts: SnapshotStateMap<String, String>,
     letters: SnapshotStateMap<String, String>,
+    /// Two-stage part: the second stage taken, or null while the first is on screen.
+    taken: String?,
+    listen: ExamListening?,
+    /// The file name a speaking card's answer is recorded to, on a full test.
+    clip: (Int) -> String,
+    stage2: () -> Unit,
     next: () -> Unit,
 ) {
     val store = LocalCourseStore.current
@@ -257,6 +425,13 @@ private fun PartView(
         Text(p.title, style = Type.subheadline, color = Theme.inkSoft)
     }
     IntroNote(p.intro(store.lang))
+    if (p.route != null) {
+        Text(
+            if (taken == null) T("xm.stage1Note") else T("xm.stage2Note"),
+            style = Type.subheadline, fontWeight = FontWeight.SemiBold, color = Theme.ink,
+            modifier = Modifier.fillMaxWidth().background(Theme.tintSun, RoundedCornerShape(12.dp)).padding(12.dp),
+        )
+    }
     p.text?.let { RichText(it, Modifier.fillMaxWidth().card(), style = TextStyle(fontSize = 18.sp, lineHeight = 26.sp)) }
     p.tasks?.forEachIndexed { t, task ->
         ExamTaskView(task, t + 1, answers["$index-$t"]) { answers["$index-$t"] = it }
@@ -268,21 +443,28 @@ private fun PartView(
             ExamWriting("$index-$i", item.prompt, item.model, item.words, item.checklist, texts)
         }
     }
-    p.cards?.forEachIndexed { c, card -> SpeakingCard(card, c + 1, p.seconds ?: 60, whole = exam.official) }
+    p.cards?.forEachIndexed { c, card ->
+        card.head?.let { Text(it, style = display(21.sp, FontWeight.Bold), color = Theme.ink, modifier = Modifier.padding(top = 8.dp).semantics { heading() }) }
+        SpeakingCard(
+            card, c + 1, card.seconds ?: p.seconds ?: 60, whole = exam.official,
+            listen = listen, examiner = p.examiner, file = if (listen == null) null else clip(c),
+        )
+    }
     p.audio?.let { OfficialAudio(listOfNotNull(p.copy?.let(store::asset), it)) }
     p.lead?.let { Text(it, style = Type.footnote, fontWeight = FontWeight.Black, color = Theme.ink) }
-    val groups = p.groups ?: emptyList()
+    val groups = p.shown(taken)
     groups.forEachIndexed { g, group ->
         key(group.n) {
             ExamGroupView(
                 group, "$index-${group.n}",
                 showSet = group.set != null && (g == 0 || groups[g - 1].set != group.set),
-                answers = letters, texts = texts,
+                answers = letters, texts = texts, listen = listen,
             )
         }
     }
     Box(Modifier.padding(top = 8.dp)) {
-        PrimaryButton(if (index + 1 < exam.parts.size) T("Next part") else T("See my score"), onClick = next)
+        if (p.route != null && taken == null) PrimaryButton(T("xm.stage2"), onClick = stage2)
+        else PrimaryButton(if (index + 1 < exam.parts.size) T("Next part") else T("See my score"), onClick = next)
     }
 }
 
@@ -323,6 +505,14 @@ private fun SelfCheck(own: List<OwnAnswer>, letters: SnapshotStateMap<String, St
     }
 }
 
+/// A letter with its option's words, so the review reads on its own: "B) No, go ahead."
+private fun shown(k: String?, item: ExamItem, group: ExamGroup): String? {
+    if (k == null || item.pick != null) return k
+    val o = (item.opts ?: group.options ?: emptyList()).firstOrNull { it.k == k } ?: return k
+    if (o.text.isEmpty()) return k
+    return if (o.k == o.text) o.text else "${o.k}) ${o.text}"
+}
+
 @Composable
 private fun ExamResult(
     exam: Exam,
@@ -332,11 +522,35 @@ private fun ExamResult(
     total: Double,
     unmarked: Boolean,
     share: Double,
+    taken: Map<Int, String>,
+    partScores: List<PartScore>,
+    band: Double?,
     again: () -> Unit,
 ) {
     val store = LocalCourseStore.current
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
-    if (unmarked) {
+    val scale = exam.scale
+    if (scale != null && band != null) {
+        Column(Modifier.fillMaxWidth().card(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                T(if (scale == "toefl") "xm.toeflScore" else "xm.band", mapOf("n" to ExamBands.text(band))),
+                style = display(30.sp), color = Theme.ink, modifier = Modifier.semantics { heading() },
+            )
+            Text(T("xm.cefr", mapOf("cefr" to ExamBands.cefr(band, scale))), style = Type.subheadline, color = Theme.inkSoft)
+            for (row in partScores) {
+                Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(exam.parts[row.part].name(store.lang), style = Type.headline, color = Theme.ink)
+                        Text(row.note, style = Type.footnote, color = Theme.inkSoft, modifier = Modifier.weight(1f))
+                        Text(ExamBands.text(row.score), style = badge(17.sp), color = Theme.ink)
+                    }
+                    val f = row.score / exam.top
+                    ProgressBar(f, tone = if (f >= 0.6) Theme.good else Theme.accent, height = 8.dp)
+                }
+            }
+            Text(T("xm.estimate"), style = Type.footnote, color = Theme.inkSoft)
+        }
+    } else if (unmarked) {
         Column(Modifier.fillMaxWidth().card(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(T("Your answers"), style = display(26.sp), color = Theme.ink, modifier = Modifier.semantics { heading() })
             Text(T("This paper has no published answer key. Compare your answers with the transcript and the texts."), style = Type.subheadline, color = Theme.inkSoft)
@@ -366,21 +580,56 @@ private fun ExamResult(
         }
     }
     exam.parts.forEachIndexed { p, prt ->
-        val groups = prt.groups
-        if (groups != null && groups.any { it.marked.isNotEmpty() }) {
+        val groups = prt.live(taken[p])
+        if (groups.any { it.marked.isNotEmpty() }) {
             BlockTitle(prt.name(store.lang))
             for (group in groups) {
                 for (item in group.marked.filter { it.model == null }) {
                     val mine = letters["$p-${group.n}.${item.n}"]
                     val key = item.accept?.joinToString(" / ") ?: item.a
-                    val ok = item.isRight(mine)
+                    val ok = item.isRight(mine, group.limit)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (key != null) Icon(symbol(if (ok) "checkmark.circle.fill" else "xmark.circle.fill"), null, tint = if (ok) Theme.good else Theme.bad, modifier = Modifier.size(20.dp))
                         else Icon(symbol("circle.dashed"), null, tint = Theme.inkSoft, modifier = Modifier.size(20.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text("${group.title} ${item.number}", style = Type.subheadline, fontWeight = FontWeight.SemiBold, color = Theme.ink)
-                            Text(T("Yours: {answer}", mapOf("answer" to (mine ?: "—"))), style = Type.footnote, color = Theme.inkSoft)
-                            if (key != null && !ok) Text(T("Answer: {answer}", mapOf("answer" to key)), style = Type.footnote, color = Theme.good)
+                            item.say?.let { Text(it, style = Type.footnote, fontStyle = FontStyle.Italic, color = Theme.inkSoft) }
+                            if (scale != null) (item.q ?: item.text)?.let {
+                                Text(GapText.underlined(it), style = Type.footnote, fontWeight = FontWeight.SemiBold, color = Theme.ink)
+                            }
+                            Text(T("Yours: {answer}", mapOf("answer" to (shown(mine, item, group) ?: "—"))), style = Type.footnote, color = Theme.inkSoft)
+                            if (key != null && !ok) {
+                                Text(
+                                    T("Answer: {answer}", mapOf("answer" to (if (item.accept == null) shown(key, item, group) ?: key else key))),
+                                    style = Type.footnote, color = Theme.good,
+                                )
+                                group.limit?.let { limit ->
+                                    if (ExamItem.tooLong(mine, limit)) Text(T("xm.tooLong", limit), style = Type.footnote, color = Theme.inkSoft)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            val recorded = groups.filter { it.script != null }
+            if (recorded.isNotEmpty()) {
+                Column(Modifier.fillMaxWidth().card(padding = 14.dp, radius = 18.dp)) {
+                    Disclosure(T("xm.transcripts", mapOf("name" to prt.name(store.lang)))) {
+                        Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            for (group in recorded) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(group.label ?: group.title, style = Type.subheadline, fontWeight = FontWeight.Bold, color = Theme.ink)
+                                    for (line in (group.script ?: emptyList()).filter { it.say != null }) {
+                                        Text(
+                                            buildAnnotatedString {
+                                                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("${line.who ?: ""}: ") }
+                                                append(line.say ?: "")
+                                            },
+                                            style = Type.footnote, color = Theme.ink,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -514,11 +763,52 @@ fun FitImage(path: String, maxWidth: Dp, maxHeight: Dp, modifier: Modifier = Mod
     }
 }
 
-/// An exam speaking card: answer aloud while the clock runs, with help phrases.
+/// An exam speaking card: answer aloud while the clock runs, with help phrases. On a full practice
+/// test the examiner's voice reads the question (or the sentence to repeat, heard once), Part 2 gives
+/// time to prepare first, and the answer is recorded to play back when the learner rates it.
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SpeakingCard(card: ExamCard, number: Int, seconds: Int, whole: Boolean = false) {
-    var started by remember(card.q) { mutableStateOf<TimeMark?>(null) }
+fun SpeakingCard(
+    card: ExamCard,
+    number: Int,
+    seconds: Int,
+    /// An official paper's picture is shown whole, as printed; a painted one fills a wide frame.
+    whole: Boolean = false,
+    /// A full practice test's voices; null on the other exams.
+    listen: ExamListening? = null,
+    /// The cast key of the voice that reads the question.
+    examiner: String? = null,
+    /// The recording's file name (a full test keeps one recording a card).
+    file: String? = null,
+) {
+    var started by remember(card.q, file) { mutableStateOf<TimeMark?>(null) }
+    var preparing by remember(card.q, file) { mutableStateOf<TimeMark?>(null) }
+    var recorder by remember(card.q, file) { mutableStateOf<VoiceRecorder?>(null) }
+    val scope = rememberCoroutineScope()
+    DisposableEffect(card.q, file) {
+        onDispose { recorder?.finish() }
+    }
+
+    /// The clock starts, and on a full test the answer is recorded until the time is up.
+    fun talk() {
+        Speaker.stop()
+        started = TimeSource.Monotonic.markNow()
+        if (file == null) return
+        val r = VoiceRecorder(limit = seconds.toDouble(), file = file, playBack = false)
+        recorder = r
+        r.record()
+    }
+
+    fun prepare(prep: Int) {
+        Speaker.stop()
+        preparing = TimeSource.Monotonic.markNow()
+        scope.launch {
+            delay(prep * 1000L)
+            preparing = null
+            talk()
+        }
+    }
+
     Column(Modifier.fillMaxWidth().card(padding = 14.dp, radius = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val img = card.img
         if (img != null && whole) {
@@ -530,7 +820,19 @@ fun SpeakingCard(card: ExamCard, number: Int, seconds: Int, whole: Boolean = fal
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("$number", style = badge(15.sp), color = Theme.inkSoft)
             RichText(card.q, Modifier.weight(1f), style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold))
-            SpeakButton(card.q, size = 32.dp, onlyRecorded = true)
+            if (listen == null) SpeakButton(card.q, size = 32.dp, onlyRecorded = true)
+        }
+        if (listen != null) {
+            val say = card.say
+            if (say != null) {
+                // Listen and Repeat: the sentence is heard, never shown, and heard once when the test says so
+                ScriptPlayer("say-${file ?: number}", listOf(ExamLine(who = examiner, say = say)), T("xm.hearSentence"), listen)
+            } else {
+                SecondaryButton(T("xm.hearQuestion"), Modifier.width(IntrinsicSize.Max), symbol = "speaker.wave.2.fill") {
+                    val v = listen.cast[examiner]
+                    scope.launch { Speaker.speakAs(card.q, v.language, v.pitch) }
+                }
+            }
         }
         card.text?.let { Box(Modifier.fillMaxWidth().background(Theme.paper, RoundedCornerShape(12.dp)).padding(12.dp)) { Paragraphs(it) } }
         card.docs?.forEach { ExamDocView(it) }
@@ -540,24 +842,56 @@ fun SpeakingCard(card: ExamCard, number: Int, seconds: Int, whole: Boolean = fal
             }
         }
         val start = started
+        val prepStart = preparing
+        val prep = card.prep
         if (start != null) {
-            var now by remember(start) { mutableStateOf(0L) }
-            LaunchedEffect(start) {
-                while (true) {
-                    now = start.elapsedNow().inWholeSeconds
-                    delay(1000)
+            val left = secondsLeft(start, seconds)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (listen != null && left > 0) Text(T("xm.talkNow"), style = Type.footnote, fontWeight = FontWeight.Black, color = Theme.ink)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ProgressBar(left.toDouble() / seconds, tone = if (left < 10) Theme.bad else Theme.sky, height = 8.dp, modifier = Modifier.weight(1f))
+                    Text(T("{n} s", left), style = badge(14.sp), color = Theme.ink)
                 }
             }
-            val left = max(0, seconds - now.toInt())
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ProgressBar(left.toDouble() / seconds, tone = if (left < 10) Theme.bad else Theme.sky, height = 8.dp, modifier = Modifier.weight(1f))
-                Text(T("{n} s", left), style = badge(14.sp), color = Theme.ink)
+            recorder?.let { r ->
+                if (r.state == VoiceRecorder.State.Recording) {
+                    SecondaryButton(T("sp.stopRec"), Modifier.width(IntrinsicSize.Max), symbol = "stop.fill") { r.finish() }
+                } else if (r.state == VoiceRecorder.State.Denied) {
+                    Text(T("The microphone is off for Langjoy. Turn it on in Settings to record, or just say it aloud."), style = Type.footnote, color = Theme.inkSoft)
+                }
             }
+        } else if (prepStart != null && prep != null) {
+            val left = secondsLeft(prepStart, prep)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(T("xm.prepNow"), style = Type.footnote, fontWeight = FontWeight.Black, color = Theme.ink)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ProgressBar(left.toDouble() / prep, tone = Theme.sun, height = 8.dp, modifier = Modifier.weight(1f))
+                    Text(T("{n} s", left), style = badge(14.sp), color = Theme.ink)
+                }
+            }
+        } else if (prep != null && prep > 0) {
+            SecondaryButton(T("xm.prepStart", mapOf("prep" to span(prep), "talk" to span(seconds))), Modifier.width(IntrinsicSize.Max)) { prepare(prep) }
         } else {
-            SecondaryButton(T("Answer aloud ({n} s)", seconds), Modifier.width(IntrinsicSize.Max)) { started = TimeSource.Monotonic.markNow() }
+            SecondaryButton(T("Answer aloud ({n} s)", seconds), Modifier.width(IntrinsicSize.Max)) { talk() }
         }
     }
 }
+
+/// Seconds left of `total` since `start`, counting down once a second.
+@Composable
+private fun secondsLeft(start: TimeMark, total: Int): Int {
+    var now by remember(start) { mutableStateOf(0L) }
+    LaunchedEffect(start) {
+        while (true) {
+            now = start.elapsedNow().inWholeSeconds
+            delay(1000)
+        }
+    }
+    return max(0, total - now.toInt())
+}
+
+/// "1 minute", "45 seconds"
+private fun span(s: Int): String = if (s % 60 == 0) T("xm.mins", s / 60) else T("xm.secs", s)
 
 /// Paragraphs split by a blank line, as printed.
 @Composable

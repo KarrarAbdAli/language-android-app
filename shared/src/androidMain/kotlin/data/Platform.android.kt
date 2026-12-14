@@ -76,6 +76,10 @@ actual object Files {
     }
 
     actual fun exists(path: String): Boolean = File(path).exists()
+
+    actual fun delete(path: String) {
+        File(path).takeIf { it.isFile }?.delete()
+    }
 }
 
 /// Recordings play through MediaPlayer, other text through the device's TextToSpeech voice.
@@ -158,8 +162,10 @@ actual object VoiceOut {
                 done(false)
                 return@go
             }
-            val locale = Locale.forLanguageTag(language)
-            val voice = voices.getOrPut(language) { bestVoice(engine, locale) }
+            // "en-GB#1": the second voice of that accent, so two speakers of an exam sound apart
+            val locale = Locale.forLanguageTag(language.substringBefore('#'))
+            val variant = language.substringAfter('#', "").toIntOrNull()
+            val voice = voices.getOrPut(language) { if (variant != null) otherVoice(engine, locale, variant) else bestVoice(engine, locale) }
             if (voice != null) engine.voice = voice else engine.language = locale
             engine.setSpeechRate(rate.toFloat())
             engine.setPitch(pitch.toFloat())
@@ -184,6 +190,16 @@ actual object VoiceOut {
             .filter { it.locale.language == locale.language }
             .filter { TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features }
             .maxByOrNull { it.quality * 10 - (if (it.isNetworkConnectionRequired) 5 else 0) + (if (it.locale.country == locale.country) 1 else 0) }
+
+    /// The k-th voice of exactly this language and country on the device (best first), going round
+    /// when there are fewer; the best voice of the language when the country has none.
+    private fun otherVoice(engine: TextToSpeech, locale: Locale, k: Int): Voice? {
+        val own = runCatching { engine.voices }.getOrNull().orEmpty()
+            .filter { it.locale.language == locale.language && it.locale.country == locale.country }
+            .filter { TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features && !it.isNetworkConnectionRequired }
+            .sortedWith(compareByDescending<Voice> { it.quality }.thenBy { it.name })
+        return if (own.isEmpty()) bestVoice(engine, locale) else own[k % own.size]
+    }
 
     private val listener = object : UtteranceProgressListener() {
         override fun onStart(utteranceId: String) {}

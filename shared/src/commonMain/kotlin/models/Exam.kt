@@ -1,6 +1,7 @@
 package com.karrarabdali.languages.models
 
 import kotlinx.serialization.Serializable
+import kotlin.math.roundToInt
 
 /// A mock exam, `<course>/exams/<id>.json`: timed parts like the official certificate exam.
 /// An official paper (kind sample or past) keeps its printed tasks in each part's `groups`.
@@ -21,8 +22,91 @@ data class Exam(
     val source: ExamBank.Source? = null,
     val answers: ExamBank.Answers? = null,
     val rights: ExamBank.Rights? = null,
+    /// A full IELTS-style or TOEFL-style test: scores on that test's scale ("ielts" 1 to 9, "toefl" 1 to 6).
+    val scale: String? = null,
+    /// The voices of the recordings, by the `who` of each script line.
+    val cast: Map<String, ExamVoice>? = null,
 ) {
     val official: Boolean get() = kind == ExamBank.Kind.Sample || kind == ExamBank.Kind.Past
+    /// The top score of the test's scale.
+    val top: Double get() = if (scale == "toefl") 6.0 else 9.0
+}
+
+/// A speaker of an exam's recordings: accent and sex pick a device voice.
+@Serializable
+data class ExamVoice(
+    /// en-GB, en-US ...
+    val accent: String,
+    /// f or m
+    val sex: String,
+    /// The cast role for recorded lines, later.
+    val voice: String? = null,
+)
+
+/// One line of a recording: who says it and what, or a pause of `wait` seconds to read the questions.
+@Serializable
+data class ExamLine(
+    val who: String? = null,
+    val say: String? = null,
+    val wait: Int? = null,
+)
+
+/// Two-stage adaptive part (TOEFL): with at least `at` of the first stage right, the upper groups follow.
+@Serializable
+data class ExamRoute(
+    val at: Double,
+    /// Raw score (first stage plus the second) to the test's score, for each second stage.
+    val lower: List<List<Double>>,
+    val upper: List<List<Double>>,
+)
+
+/// A marking criterion for writing or speaking, with what a few scores look like.
+@Serializable
+data class ExamCriterion(
+    val name: Localized,
+    val about: Localized,
+    val levels: List<ExamLevel>,
+) {
+    val lowest: Double get() = levels.minOfOrNull { it.at } ?: 0.0
+}
+
+@Serializable
+data class ExamLevel(
+    val at: Double,
+    val text: Localized,
+)
+
+/// A model answer at one score, with what makes it that score.
+@Serializable
+data class ExamModel(
+    val score: Double,
+    val text: String,
+    val notes: Localized? = null,
+)
+
+/// Score tables and the scales of the full practice tests.
+object ExamBands {
+    /// The first row whose raw score is reached gives the score.
+    fun lookup(table: List<List<Double>>, raw: Double): Double {
+        for (row in table) if (row.size == 2 && raw >= row[0]) return row[1]
+        return table.lastOrNull()?.lastOrNull() ?: 0.0
+    }
+
+    /// To the nearest half band: 7.25 is 7.5, as IELTS rounds (halves go up; kotlin.math.round would
+    /// send 7.25 to 7.0).
+    fun half(x: Double): Double = (x * 2).roundToInt() / 2.0
+
+    /// 7 is "7.0", 6.5 is "6.5".
+    fun text(x: Double): String {
+        val tenths = (x * 10).roundToInt()
+        return "${tenths / 10}.${tenths % 10}"
+    }
+
+    /// About where a score sits on the CEFR: IELTS from its published guide, TOEFL from its 1 to 6 scale.
+    fun cefr(x: Double, scale: String): String {
+        if (scale == "toefl") return listOf("A1", "A1", "A2", "B1", "B2", "C1", "C2")[kotlin.math.floor(x).toInt().coerceIn(0, 6)]
+        return if (x >= 8.5) "C2" else if (x >= 7) "C1" else if (x >= 5.5) "B2" else if (x >= 4) "B1" else "A2"
+    }
 }
 
 @Serializable
@@ -54,7 +138,28 @@ data class ExamPart(
     val lead: String? = null,
     /// Official paper: its tasks (zadania) in order.
     val groups: List<ExamGroup>? = null,
-)
+    /// The recordings play once only, as in the real test (the learner may turn this off).
+    val once: Boolean? = null,
+    /// Raw score to the test's score.
+    val bands: List<List<Double>>? = null,
+    /// Two-stage adaptive part: its first stage, then an easier or a harder second stage.
+    val route: ExamRoute? = null,
+    /// Writing or speaking: the official criteria the learner rates their work on.
+    val criteria: List<ExamCriterion>? = null,
+    /// Speaking: the cast key whose voice reads each card's question.
+    val examiner: String? = null,
+) {
+    /// The groups that count, once the second stage is known: those with no stage, the first, and
+    /// the stage taken.
+    fun live(taken: String?): List<ExamGroup> =
+        (groups ?: emptyList()).filter { it.stage == null || it.stage == "router" || it.stage == taken }
+
+    /// The groups on screen: the first stage until it is done, then only the second stage taken.
+    fun shown(taken: String?): List<ExamGroup> {
+        if (route == null) return groups ?: emptyList()
+        return (groups ?: emptyList()).filter { it.stage == (taken ?: "router") }
+    }
+}
 
 /// One official task (Zadanie): its instruction as printed, its text or texts, and its numbered items.
 @Serializable
@@ -95,7 +200,24 @@ data class ExamGroup(
     /// Writing: the task to write.
     val prompt: String? = null,
     val words: WordRange? = null,
+    /// Listening: the recording, line by line in the cast's voices.
+    val script: List<ExamLine>? = null,
+    /// Typed answers: at most this many words; a longer answer is wrong.
+    val limit: Int? = null,
+    /// Writing: model answers at different scores.
+    val models: List<ExamModel>? = null,
+    /// Writing: how much this task counts in the part's score (IELTS Task 2 counts twice).
+    val weight: Double? = null,
+    /// The gaps are missing letters (TOEFL Complete the Words).
+    val letters: Boolean? = null,
+    /// Two-stage part: router, lower or upper.
+    val stage: String? = null,
+    /// What the group's picture shows, for TalkBack.
+    val alt: Localized? = null,
 ) {
+    /// A writing task the learner rates on the criteria.
+    val isWriting: Boolean get() = words != null || prompt != null
+
     /// The number as the paper prints it: "I.", "a." or "Zadanie 1".
     val title: String
         get() {
@@ -145,6 +267,10 @@ data class ExamItem(
     val model: String? = null,
     /// The points the paper prints beside the item (0,5 p.); the task's other items share the rest.
     val points: Double? = null,
+    /// Listening: a line spoken for this item only (TOEFL Listen and Choose a Response).
+    val say: String? = null,
+    /// Word groups to put in order (TOEFL Build a Sentence); `accept` holds the right sentence.
+    val chunks: List<String>? = null,
 ) {
     /// What the paper prints before the item.
     val number: String get() = label ?: n.toString()
@@ -153,25 +279,29 @@ data class ExamItem(
     val slots: Int get() = pick ?: 1
 
     /// Whether an answer is right: the letter, or a typed answer the key accepts (case, spaces and a
-    /// final full stop do not count).
-    fun isRight(answer: String?): Boolean {
+    /// final full stop do not count). A number written in groups (07946 552 318) counts as one word
+    /// and matches with or without its spaces; with a `limit`, a longer answer is wrong, as in the test.
+    fun isRight(answer: String?, limit: Int? = null): Boolean {
         if (answer == null) return false
         if (pick != null) return hits(answer) == slots
-        accept?.let { list -> return list.any { norm(it) == norm(answer) } }
+        if (tooLong(answer, limit)) return false
+        accept?.let { list ->
+            return list.any { norm(it) == norm(answer) || (it.any(Char::isDigit) && norm(glue(it)) == norm(glue(answer))) }
+        }
         return a?.let { norm(it) == norm(answer) } ?: false
     }
 
     /// How many of the item's slots an answer fills rightly.
-    fun hits(answer: String?): Int {
-        if (pick == null) return if (isRight(answer)) 1 else 0
+    fun hits(answer: String?, limit: Int? = null): Int {
+        if (pick == null) return if (isRight(answer, limit)) 1 else 0
         val key = picks(a).map(::norm).toSet()
         return picks(answer).map(::norm).toSet().intersect(key).size
     }
 
     /// What an answer scores, in slots: a model answer scores the learner's own rating of it
     /// (2 right, 1 half right, 0 not right), halved; an empty one scores nothing.
-    fun score(answer: String?, rating: Int?): Double {
-        if (model == null) return hits(answer).toDouble()
+    fun score(answer: String?, rating: Int?, limit: Int? = null): Double {
+        if (model == null) return hits(answer, limit).toDouble()
         if (answer == null || answer.isBlank()) return 0.0
         return (rating ?: 0) / 2.0
     }
@@ -182,6 +312,14 @@ data class ExamItem(
         /// "1, 4" -> ["1", "4"]
         fun picks(s: String?): List<String> =
             (s ?: "").split(",").map { it.trim() }.filter { it.isNotEmpty() }
+
+        /// Digit groups joined: "07946 552 318" is "07946552318".
+        fun glue(s: String): String = s.trim().replace(Regex("(\\d)[\\s-]+(?=\\d)"), "$1")
+
+        fun tooLong(answer: String?, limit: Int?): Boolean {
+            if (limit == null || answer == null) return false
+            return glue(answer).split(Regex("\\s+")).count { it.isNotEmpty() } > limit
+        }
 
         fun norm(s: String): String {
             var t = s.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ").lowercase()
@@ -229,6 +367,16 @@ data class ExamCard(
     val text: String? = null,
     /// Official paper: documents printed with the card to study and present (DOKUMENT 1, 2 ...).
     val docs: List<ExamDoc>? = null,
+    /// A sentence the learner hears and repeats (TOEFL Listen and Repeat).
+    val say: String? = null,
+    /// Seconds to prepare before speaking (IELTS Part 2: 60).
+    val prep: Int? = null,
+    /// Seconds to speak for this card, instead of the part's.
+    val seconds: Int? = null,
+    /// A model answer to compare with after speaking.
+    val model: String? = null,
+    /// A heading shown before this card, such as Part 2: Long turn.
+    val head: String? = null,
 )
 
 /// A document printed with a speaking card: its title, text, pictures and source.

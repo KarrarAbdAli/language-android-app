@@ -25,6 +25,8 @@ expect object Files {
     fun writeText(path: String, text: String)
     fun writeBytes(path: String, bytes: ByteArray)
     fun exists(path: String): Boolean
+    /// Removes one file, if it is there.
+    fun delete(path: String)
 }
 
 /// The platform's sound: recordings played from a file, and the device's own voice.

@@ -20,6 +20,17 @@ data class ExamBank(
         val past: String? = null,
         val rights: Rights,
         val about: Localized,
+        /// A course whose official tests we only link to (IELTS, TOEFL): the test makers' free pages.
+        val links: List<Link>? = null,
+    )
+
+    /// One test maker's free practice page, for the levels it suits.
+    @Serializable
+    data class Link(
+        val title: Localized,
+        val url: String,
+        val about: Localized? = null,
+        val levels: List<Level>? = null,
     )
 
     @Serializable
