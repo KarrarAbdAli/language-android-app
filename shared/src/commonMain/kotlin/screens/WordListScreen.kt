@@ -192,10 +192,40 @@ fun WordCard(word: Word, selected: Boolean = false, heard: Boolean = false, tap:
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                 RichText(word.w, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold), color = Theme.ink, modifier = Modifier.weight(1f, fill = false))
                 word.k.gender?.let { GenderMark(it.rawValue, size = 13.dp) }
+                if (word.a != null) ArticleTag(word.a, word.plural == true)
             }
             word.f?.let { RichText(it, style = Type.caption, color = Theme.inkSoft, maxLines = 2) }
-            Text(word.t(store.lang), style = Type.footnote, color = Theme.inkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(word.gloss(store.lang), style = Type.footnote, color = Theme.inkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis)
             word.hint?.only(store.lang)?.let { Box(Modifier.padding(top = 4.dp)) { HintLine(it) } }
         }
     }
 }
+
+/// English: the article said before a noun, as a small tag next to it ("a", "an", "no a/an", "plural"),
+/// so the word itself stays clean. Polish shows the gender mark in the same place.
+@Composable
+fun ArticleTag(article: String?, plural: Boolean = false) {
+    val none = article.isNullOrEmpty()
+    val text = if (plural) T("art.plural") else if (none) T("art.none") else article!!
+    Text(
+        text, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Theme.inkSoft,
+        modifier = Modifier.border(1.dp, Theme.inkSoft.copy(alpha = 0.4f), CircleShape).padding(horizontal = 6.dp, vertical = 1.dp),
+    )
+}
+
+/// The other country's word: "US: sidewalk" under pavement, or "UK: pavement" with the American accent.
+fun otherWord(us: String?, alt: String?): String? = when {
+    us != null -> T("US: {w}", mapOf("w" to us))
+    alt != null -> T("UK: {w}", mapOf("w" to alt))
+    else -> null
+}
+
+/// The line under a word: its translation, and the other country's word. A translation that only says
+/// the word again (English words read in English) is left out.
+fun wordGloss(word: String, translation: String, us: String?, alt: String?): String {
+    val same = listOfNotNull(Markup.plain(word), us, alt).any { translation.repeats(it) }
+    return listOfNotNull(translation.takeUnless { same }, otherWord(us, alt)).joinToString(" · ")
+}
+
+fun Word.gloss(lang: String): String = wordGloss(w, t(lang), us, alt)
+fun SceneItem.gloss(lang: String): String = wordGloss(w, t(lang), us, alt)

@@ -15,6 +15,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -27,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -462,8 +467,9 @@ fun WordRow(
                             modifier = Modifier.weight(1f, fill = false),
                         )
                         item.g?.let { GenderMark(it.rawValue, 12.dp) }
+                        if (item.a != null) ArticleTag(item.a)
                     }
-                    Text(item.t(store.lang), style = Type.caption, color = Theme.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(item.gloss(store.lang).ifEmpty { " " }, style = Type.caption, color = Theme.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -492,8 +498,9 @@ fun WordPanel(scene: SceneUnit, selected: Int?, covered: Boolean = false, yourTu
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         RichText(item.w, style = display(22.sp), color = Theme.ink, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
                         item.g?.let { GenderMark(it.rawValue, 16.dp) }
+                        if (item.a != null) ArticleTag(item.a)
                     }
-                    Text(item.t(store.lang), style = Type.subheadline, color = Theme.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(item.gloss(store.lang), style = Type.subheadline, color = Theme.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (yourTurn) TurnLabel(T("Your turn: say it"), tone)
                 } else if (item != null) {
                     Text(T("What is it in {lang}?"), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Theme.ink)
@@ -579,6 +586,25 @@ fun AlphabetScreen(unit: AlphabetUnit) {
     val scope = rememberCoroutineScope()
     var selected by remember(unit.id) { mutableStateOf<Letter?>(null) }
     DisposableEffect(unit.id) { onDispose { Speaker.stop() } }
+    val all = remember(unit.id) { unit.letters + unit.pairs }
+    val at = selected?.let { all.indexOf(it) }?.takeIf { it >= 0 }
+    val scroll = rememberScrollState()
+    // where each tile is, to bring the chosen one into view when back and next walk past the screen
+    val tops = remember(unit.id) { mutableMapOf<Letter, Float>() }
+    var gridTop by remember { mutableStateOf(0f) }
+    var gridHeight by remember { mutableStateOf(0) }
+
+    fun pick(letter: Letter) {
+        selected = letter
+        scope.launch {
+            Speaker.speak(letter.name, store.voice)
+            if (selected == letter) Speaker.say(letter.w, store.voice)
+        }
+        tops[letter]?.let { top ->
+            scope.launch { scroll.animateScrollTo((scroll.value + top - gridTop - gridHeight / 2f + 40f).toInt().coerceAtLeast(0)) }
+        }
+    }
+    fun step(by: Int) = pick(all[at?.let { (it + by + all.size) % all.size } ?: 0])
 
     @Composable
     fun Grid(letters: List<Letter>) {
@@ -592,16 +618,11 @@ fun AlphabetScreen(unit: AlphabetUnit) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 70.dp)
+                    .onGloballyPositioned { tops[letter] = it.positionInRoot().y }
                     .clip(shape)
                     .background(if (on) Theme.tintSun else Theme.card)
                     .border(if (on) 2.dp else 1.dp, if (on) Theme.sun else Theme.hair, shape)
-                    .clickable(role = Role.Button) {
-                        selected = letter
-                        scope.launch {
-                            Speaker.speak(letter.name, store.voice)
-                            if (selected == letter) Speaker.say(letter.w, store.voice)
-                        }
-                    }
+                    .clickable(role = Role.Button) { pick(letter) }
                     .semantics { this.selected = on },
             ) {
                 Text(letter.l, style = badge(26.sp), fontWeight = FontWeight.Black, color = if (letter.special == true) Theme.accent else Theme.ink)
@@ -611,29 +632,20 @@ fun AlphabetScreen(unit: AlphabetUnit) {
     }
 
     Column(Modifier.fillMaxSize().paperBackground()) {
-        Box(Modifier.fillMaxWidth().heightIn(min = 120.dp).background(Theme.tintSun).padding(16.dp), contentAlignment = Alignment.CenterStart) {
-            val letter = selected
-            if (letter != null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        letter.l, style = badge(64.sp), fontWeight = FontWeight.Black,
-                        color = if (letter.special == true) Theme.accent else Theme.ink,
-                        textAlign = TextAlign.Center, modifier = Modifier.widthIn(min = 110.dp),
-                    )
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(letter.name, style = Type.headline, color = Theme.inkSoft)
-                        Text(markedLetter(letter.w, letter.l, Theme.accent), style = display(24.sp), color = Theme.ink)
-                        Text(letter.t(store.lang), style = Type.subheadline, color = Theme.inkSoft)
-                        Text(letter.sound(store.lang), style = Type.footnote, color = Theme.ink, maxLines = 2)
-                    }
-                    SpeakButton(letter.w, size = 44.dp)
-                }
-            } else {
-                Text(unit.intro(store.lang), style = Type.callout, color = Theme.ink)
-            }
-        }
+        LetterHero(
+            selected, unit.intro(store.lang),
+            Modifier.pointerInput(unit.id) {
+                var dx = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { dx = 0f },
+                    onDragEnd = { if (dx < -60f) step(1) else if (dx > 60f) step(-1) },
+                ) { _, amount -> dx += amount }
+            },
+        )
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).navigationBarsPadding(),
+            Modifier.weight(1f)
+                .onGloballyPositioned { gridTop = it.positionInRoot().y; gridHeight = it.size.height }
+                .verticalScroll(scroll).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             Grid(unit.letters)
@@ -641,6 +653,81 @@ fun AlphabetScreen(unit: AlphabetUnit) {
                 BlockTitle(T("Letters that go together"), "link")
                 Grid(unit.pairs)
             }
+        }
+        // back and next under the letters, with the neighbouring letters on the buttons, so the
+        // alphabet can be walked through one letter at a time with the thumb
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().background(Theme.card).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
+        ) {
+            StepButton(
+                at?.let { all[(it - 1 + all.size) % all.size].l } ?: "", "chevron.right", before = true,
+                label = T("alpha.prev"), enabled = at != null,
+            ) { step(-1) }
+            Text(
+                at?.let { T("alpha.at", mapOf("total" to all.size), n = it + 1) } ?: T("alpha.count", mapOf("p" to unit.pairs.size), n = unit.letters.size),
+                style = Type.footnote, color = Theme.inkSoft, textAlign = TextAlign.Center, modifier = Modifier.weight(1f),
+            )
+            StepButton(
+                at?.let { all[(it + 1) % all.size].l } ?: all.firstOrNull()?.l.orEmpty(), "chevron.right", before = false,
+                label = T("alpha.next"),
+            ) { step(1) }
+        }
+    }
+}
+
+/// A capsule with a letter and an arrow: "‹ A", "C ›".
+@Composable
+private fun StepButton(text: String, symbol: String, before: Boolean, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.widthIn(min = 96.dp).height(48.dp).alpha(if (enabled) 1f else 0.35f).clip(CircleShape)
+            .background(Theme.ink.copy(alpha = 0.08f))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label }
+            .padding(horizontal = 18.dp),
+    ) {
+        // the same chevron as next, turned round ("chevron.left" is the back arrow of the screen bar)
+        if (before) Icon(symbol("chevron.right"), null, tint = Theme.ink, modifier = Modifier.size(20.dp).graphicsLayer(scaleX = -1f))
+        Text(text, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Theme.ink)
+        if (!before) Icon(symbol(symbol), null, tint = Theme.ink, modifier = Modifier.size(20.dp))
+    }
+}
+
+/// The chosen letter, big, with a picture of its example word beside it: "A", then a bus for "autobus".
+/// Before a letter is chosen it shows the alphabet's introduction.
+@Composable
+fun LetterHero(letter: Letter?, intro: String, modifier: Modifier = Modifier) {
+    val store = LocalCourseStore.current
+    Box(modifier.fillMaxWidth().heightIn(min = 132.dp).background(Theme.tintSun).padding(16.dp), contentAlignment = Alignment.CenterStart) {
+        if (letter != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
+                        Text(letter.l, style = badge(58.sp), fontWeight = FontWeight.Black, color = if (letter.special == true) Theme.accent else Theme.ink)
+                        Text(letter.name, style = Type.headline, color = Theme.inkSoft, modifier = Modifier.padding(bottom = 10.dp))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(markedLetter(letter.w, letter.l, Theme.accent), style = display(24.sp), color = Theme.ink)
+                        SpeakButton(letter.w, size = 34.dp)
+                    }
+                    val tr = letter.t(store.lang)
+                    if (!tr.repeats(Markup.plain(letter.w))) Text(tr, style = Type.subheadline, color = Theme.inkSoft)
+                    Text(letter.sound(store.lang), style = Type.footnote, color = Theme.ink, maxLines = 2)
+                }
+                if (letter.card != PictureCard.None) {
+                    val shape = RoundedCornerShape(20.dp)
+                    WordPicture(
+                        letter.card,
+                        Modifier.size(112.dp).clip(shape).border(1.dp, Theme.hair, shape)
+                            .semantics { contentDescription = Markup.plain(letter.w) },
+                    )
+                }
+            }
+        } else {
+            Text(intro, style = Type.callout, color = Theme.ink)
         }
     }
 }

@@ -17,6 +17,8 @@ data class BaseLanguage(
     val code: String,
     val name: String,
     val native: String,
+    /// The flag shown with it in pickers (ISO 3166, "gb"); none for Arabic, which shows its first letter.
+    val flag: String? = null,
     /// "ltr" or "rtl"
     val dir: String,
     val ready: Boolean,
@@ -30,7 +32,10 @@ data class CourseInfo(
     val code: String,
     val name: Localized,
     val native: String,
+    val flag: String? = null,
     val ready: Boolean,
+    /// The base languages the course is ready for; without it, every ready one.
+    val bases: List<String>? = null,
 ) {
     val id: String get() = code
 }

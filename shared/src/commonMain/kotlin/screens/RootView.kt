@@ -66,7 +66,10 @@ fun RootView() {
             }
             if (server) ServerSheet { server = false }
         }
-        CourseStore.Phase.Ready -> {
+        // a new course or accent starts the tabs afresh, so no screen keeps the last course's files
+        CourseStore.Phase.Ready -> key(store.code, store.accent) {
+            // the first launch asks which language to learn and which the learner speaks
+            if (!store.chosen) LanguagePicker(first = true) {}
             // Each tab keeps its own stack of screens, as each iOS tab has its own NavigationStack.
             val stacks = remember { Tab.entries.associateWith { Navigator() } }
             val nav = stacks.getValue(tab)

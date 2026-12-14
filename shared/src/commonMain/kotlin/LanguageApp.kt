@@ -23,7 +23,8 @@ import com.karrarabdali.languages.screens.RootView
 @Composable
 fun LanguageApp() {
     val store = remember { CourseStore() }
-    val progress = remember { ProgressStore() }
+    // each course keeps its own progress (progress-pl.json, progress-en.json)
+    val progress = remember(store.code) { ProgressStore(store.code) }
     val dark = isSystemInDarkTheme()
     CompositionLocalProvider(LocalDark provides dark) {
         val colors = if (dark) darkColorScheme(primary = Theme.accent, background = Theme.paper, surface = Theme.card, onSurface = Theme.ink, onBackground = Theme.ink)

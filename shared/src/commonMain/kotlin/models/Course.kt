@@ -15,6 +15,8 @@ data class Course(
     val native: String,
     /// BCP 47 tag for speech: pl-PL.
     val voice: String,
+    /// The accents a learner can choose between (English: en-GB, en-US); the first is `voice`.
+    val accents: List<String>? = null,
     /// Letters to offer on a keyboard row.
     val letters: String,
     /// Numbers said in front of scene words, from 1.

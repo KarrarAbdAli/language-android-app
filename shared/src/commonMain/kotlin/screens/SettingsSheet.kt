@@ -33,7 +33,8 @@ import com.karrarabdali.languages.design.*
 import com.karrarabdali.languages.models.VoiceChoice
 import com.russhwolf.settings.Settings
 
-/// The learner's settings: the language for translations, the voice, and (while we build) the server.
+/// The learner's settings: the languages (what they learn, what they speak), the sound (accent, voice),
+/// and (while we build) the server. The website's Settings and the iOS app have the same parts.
 @Composable
 fun SettingsSheet(onClose: () -> Unit) {
     val store = LocalCourseStore.current
@@ -43,7 +44,10 @@ fun SettingsSheet(onClose: () -> Unit) {
     var sayNumbers by remember { mutableStateOf(settings.getBoolean(SayNumbers.key, true)) }
     var narrator by remember { mutableStateOf(settings.getString(VoiceChoice.key, "")) }
     var server by remember { mutableStateOf(false) }
+    var picker by remember { mutableStateOf<PickStep?>(null) }
     val recordings = Speaker.recordings
+    val courseInfo = store.catalog?.courses?.firstOrNull { it.code == store.code }
+    val baseInfo = store.catalog?.baseLanguages?.firstOrNull { it.code == store.lang }
 
     /// The chosen voice, with no choice yet meaning the default narrator.
     val voice = when {
@@ -58,16 +62,39 @@ fun SettingsSheet(onClose: () -> Unit) {
     }
 
     Sheet(T("Settings"), onClose, confirm = T("Done") to onClose) {
-        FormSection(T("Translations in")) {
-            for (lang in store.readyLanguages) {
-                // "Українська · Ukrainian", but English only once
-                CheckRow(if (lang.native == lang.name) lang.name else "${lang.native} · ${lang.name}", store.lang == lang.code) {
-                    store.lang = lang.code
+        FormSection(T("Languages")) {
+            LanguageRow(T("Learning"), store.accent?.let { regionOf(it) } ?: courseInfo?.flag, courseInfo?.native ?: store.courseName) { picker = PickStep.Learn }
+            Box(Modifier.fillMaxWidth().padding(start = 16.dp).height(1.dp).background(Theme.hair))
+            LanguageRow(T("Translations in"), baseInfo?.flag, baseInfo?.native ?: store.langName) { picker = PickStep.Speak }
+        }
+        val accents = store.course?.accents
+        if (accents != null) {
+            FormSection(T("Sound") + " · " + T("Accent"), footer = T("accent.note")) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth().padding(10.dp).background(Theme.ink.copy(alpha = 0.06f), RoundedCornerShape(12.dp)).padding(4.dp),
+                ) {
+                    for (tag in accents) {
+                        val on = store.accent == tag
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f).height(40.dp)
+                                .background(if (on) Theme.card else Color.Transparent, RoundedCornerShape(9.dp))
+                                .clickable(role = Role.RadioButton) {
+                                    if (!on) { Speaker.stop(); store.choose(store.code, store.lang, tag) }
+                                }
+                                .semantics { selected = on },
+                        ) {
+                            Text(flagEmoji(regionOf(tag)) ?: "", fontSize = 16.sp)
+                            Text(accentName(tag), style = Type.subheadline, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, color = Theme.ink)
+                        }
+                    }
                 }
             }
         }
         FormSection(
-            T("Voice"),
+            if (accents == null) T("Sound") + " · " + T("Voice") else T("Voice"),
             footer = if (recordings.narrators.isEmpty() || voice == VoiceChoice.system)
                 Platform.voiceTip()
             else T("Recorded lines play in this voice. Lines not recorded yet use the device's own {lang} voice."),
@@ -123,6 +150,22 @@ fun SettingsSheet(onClose: () -> Unit) {
         )
     }
     if (server) ServerSheet { server = false }
+    picker?.let { step -> LanguagePicker(start = step) { picker = null } }
+}
+
+/// A row that opens the language screen at one step: "Learning   🇵🇱 Polski  >".
+@Composable
+private fun LanguageRow(label: String, flag: String?, name: String, onClick: () -> Unit) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Text(label, style = Type.body, color = Theme.ink, modifier = Modifier.weight(1f))
+        LanguageFlag(flag, name, 24.dp)
+        Text(name, style = Type.body, color = Theme.inkSoft)
+        Icon(symbol("chevron.right"), null, tint = Theme.inkSoft.copy(alpha = 0.6f), modifier = Modifier.size(16.dp))
+    }
 }
 
 /// Where the app reads the course from while we build. Not for learners: it goes before release.

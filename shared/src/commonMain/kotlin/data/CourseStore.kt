@@ -63,8 +63,17 @@ class CourseStore {
             settings.putString("level", value.rawValue)
         }
 
-    /// The course being learned. Polish is the only one so far.
-    val code = "pl"
+    /// The course being learned ("pl", "en"), chosen on the first launch and in Settings.
+    var code by mutableStateOf(settings.getString("course", "pl"))
+        private set
+    /// The accent, for a course with more than one (English: en-GB or en-US). Null for the others.
+    var accent by mutableStateOf<String?>(null)
+        private set
+    private var chosenValue by mutableStateOf(settings.getBoolean("onboarded", false))
+    /// The learner has picked their languages (the first-launch screen is done).
+    var chosen: Boolean
+        get() = chosenValue
+        set(value) { chosenValue = value; settings.putBoolean("onboarded", value) }
     private val api = API()
     private var assetBase = Server.root
     private val units = Cache<CourseUnit>()
@@ -77,8 +86,34 @@ class CourseStore {
     private var grammarValue: GrammarData? = null
 
     val currentLevel: CourseLevel? get() = course?.levels?.firstOrNull { it.id == level }
-    val voice: String get() = course?.voice ?: "pl-PL"
+    val voice: String get() = accent ?: course?.voice ?: "pl-PL"
     val readyLanguages: List<BaseLanguage> get() = catalog?.baseLanguages?.filter { it.ready } ?: emptyList()
+    /// With the American accent, English words that differ show the American word first.
+    val american: Boolean get() = accent == "en-US"
+
+    /// The base languages a course is ready for.
+    fun languages(course: String): List<BaseLanguage> {
+        val bases = catalog?.courses?.firstOrNull { it.code == course }?.bases
+        return readyLanguages.filter { bases?.contains(it.code) ?: true }
+    }
+
+    /// A course's accents, from its course.json (null when it has one voice).
+    suspend fun accents(course: String): List<String>? =
+        if (course == code) this.course?.accents else runCatching { api.course(course).accents }.getOrNull()
+
+    /// Saves the learner's choices and loads what changed: a new course or accent loads the course again,
+    /// a new base language only the interface text.
+    fun choose(course: String, lang: String, accent: String?) {
+        chosen = true
+        if (accent != null) settings.putString("accent.$course", accent)
+        val reload = course != code || (accent != null && accent != this.accent)
+        if (course != code) {
+            code = course
+            settings.putString("course", course)
+        }
+        if (lang != this.lang) this.lang = lang
+        if (reload) reload()
+    }
 
     /// The base language's own name, as in "English" or "Українська".
     val langName: String get() = catalog?.baseLanguages?.firstOrNull { it.code == lang }?.native ?: "English"
@@ -96,7 +131,8 @@ class CourseStore {
     suspend fun load() {
         phase = Phase.Loading
         units.clear(); wordLists.clear(); lessons.clear(); exams.clear()
-        lexiconValue = null; rulesValue = null; textColoursValue = null; examBankValue = null
+        lexiconValue = null; rulesValue = null; textColoursValue = null; examBankValue = null; grammarValue = null
+        val code = code
         try {
             coroutineScope {
                 val manifest = async { api.manifest() }
@@ -108,6 +144,12 @@ class CourseStore {
                 this@CourseStore.roles = roles.await()
                 this@CourseStore.course = course.await()
             }
+            val accents = this.course?.accents
+            accent = if (accents == null) null
+            else settings.getStringOrNull("accent.$code")?.takeIf { it in accents } ?: this.course?.voice
+            // a base language the course is not ready for falls back to the first it is ready for
+            val ok = languages(code)
+            if (ok.isNotEmpty() && ok.none { it.code == lang }) lang = ok.first().code
             assetBase = resolveUrl(api.manifestURL, manifest!!.assetBase)
             loadInterface()
             // the recordings are a bonus: without them every line uses the device's voice
@@ -150,13 +192,24 @@ class CourseStore {
     /// The full address of a picture or recording named in a course file (`assets/...`).
     fun asset(path: String): String = assetBase + path.removePrefix("/")
 
-    suspend fun unit(id: String): CourseUnit = units.value(id) { api.unit(code, id) }
+    suspend fun unit(id: String): CourseUnit {
+        val code = code
+        val american = american
+        return units.value(id) {
+            val unit = api.unit(code, id)
+            if (american && unit is SceneUnit) unit.american() else unit
+        }
+    }
 
     suspend fun scene(id: String): SceneUnit? = unit(id) as? SceneUnit
 
     fun cachedUnit(id: String): CourseUnit? = units.cached(id)
 
-    suspend fun wordList(id: String): WordList = wordLists.value(id) { api.wordList(code, id) }
+    suspend fun wordList(id: String): WordList {
+        val code = code
+        val american = american
+        return wordLists.value(id) { api.wordList(code, id).let { if (american) it.american() else it } }
+    }
 
     suspend fun lesson(id: String): Lesson = lessons.value(id) { api.lesson(code, id) }
 

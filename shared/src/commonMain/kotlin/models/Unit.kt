@@ -48,6 +48,11 @@ data class SceneUnit(
 data class SceneItem(
     val w: String,
     val t: Localized,
+    /// English: the article tag ("a", "an", "" for none).
+    val a: String? = null,
+    /// English: the American word, where it differs; the other country's word after the swap.
+    val us: String? = null,
+    val alt: String? = null,
     /// Dot position: percent of the picture width.
     val x: Double,
     /// Percent of the picture height.
@@ -86,4 +91,24 @@ data class Letter(
     val sound: Localized,
     /// A letter English does not have.
     val special: Boolean? = null,
-)
+    /// The example word's picture, as a word list shows it.
+    val pic: SceneWordRef? = null,
+    val img: String? = null,
+    val num: String? = null,
+    val sw: String? = null,
+) {
+    val card: PictureCard
+        get() = when {
+            pic != null -> PictureCard.Scene(pic)
+            img != null -> PictureCard.Painting(img)
+            num != null -> PictureCard.Number(num)
+            sw != null -> PictureCard.Swatch(sw)
+            else -> PictureCard.None
+        }
+}
+
+/// With the American accent: the American word first, as in word lists.
+fun SceneUnit.american(): SceneUnit = copy(items = items.map { it ->
+    if (it.us == null) it
+    else it.copy(w = it.us, alt = it.w, us = null, a = if (it.a == "a" || it.a == "an") Article.of(it.us) else it.a)
+})

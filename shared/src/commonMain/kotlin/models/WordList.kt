@@ -30,6 +30,14 @@ data class Word(
     val w: String,
     val k: WordClass,
     val t: Localized,
+    /// English: the article said before a noun ("a", "an", "" for none), shown as a tag, never in `w`.
+    val a: String? = null,
+    /// English: a plural noun (no a or an).
+    val plural: Boolean? = null,
+    /// English: the American word, where it differs. CourseStore puts it in `w` with the American accent.
+    val us: String? = null,
+    /// The other country's word, after the swap ("UK: pavement").
+    val alt: String? = null,
     /// What to speak, when not `w`.
     val say: String? = null,
     /// Other forms (feminine and neuter of an adjective ...).
@@ -75,7 +83,7 @@ data class SceneWordRef(
     val i: Int,
 )
 
-/// Noun gender (m f n, p plural), verb, adjective, adverb, numeral, pronoun, preposition,
+/// Noun gender (m f n, p plural) or a noun with no gender (English, noun), verb, adjective, adverb, numeral, pronoun, preposition,
 /// conjunction, interjection, particle, phrase.
 @Serializable
 enum class WordClass(val rawValue: String) {
@@ -92,7 +100,26 @@ enum class WordClass(val rawValue: String) {
     @SerialName("conj") Conj("conj"),
     @SerialName("int") Int("int"),
     @SerialName("part") Part("part"),
-    @SerialName("phr") Phr("phr");
+    @SerialName("phr") Phr("phr"),
+    @SerialName("noun") Noun("noun");
 
     val gender: Gender? get() = Gender.from(rawValue)
+}
+
+/// With the American accent, a word that differs shows the American word, and the British one after it.
+fun WordList.american(): WordList = copy(groups = groups.map { g ->
+    g.copy(items = g.items.map { w ->
+        if (w.us == null) w
+        else w.copy(w = w.us, alt = w.w, us = null, a = if (w.a == "a" || w.a == "an") Article.of(w.us) else w.a)
+    })
+})
+
+/// a or an before an English word, worked out again for an American word put in place of the British one.
+object Article {
+    fun of(word: String): String {
+        val w = word.lowercase()
+        if (listOf("uni", "use", "usu", "euro", "one", "once", "eu", "ur").any { w.startsWith(it) }) return "a"
+        if (listOf("hour", "honest", "honour", "heir", "x-ray", "mp").any { w.startsWith(it) }) return "an"
+        return if (w.firstOrNull()?.let { it in "aeiou" } == true) "an" else "a"
+    }
 }

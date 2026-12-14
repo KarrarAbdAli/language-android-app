@@ -46,6 +46,7 @@ import com.karrarabdali.languages.data.Speaker
 import com.karrarabdali.languages.data.T
 import com.karrarabdali.languages.models.CourseLevel
 import com.karrarabdali.languages.models.Level
+import com.karrarabdali.languages.models.Markup
 import kotlinx.coroutines.CancellationException
 import kotlin.math.roundToInt
 
@@ -249,7 +250,7 @@ fun NumberBadge(number: Int, tone: Color = Theme.sun, size: Dp = 34.dp) {
 fun SectionTitle(title: String, subtitle: String? = null) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(title, style = display(24.sp), color = Theme.ink)
-        if (subtitle != null) Text(subtitle, style = Type.subheadline, color = Theme.inkSoft)
+        if (subtitle != null && !subtitle.repeats(title)) Text(subtitle, style = Type.subheadline, color = Theme.inkSoft)
     }
 }
 
@@ -488,7 +489,9 @@ fun LessonCard(
         }
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             RichText(title, style = display(21.sp), color = Theme.ink)
-            Text(subtitle, style = Type.subheadline, color = Theme.inkSoft)
+            if (!subtitle.repeats(Markup.plain(title))) {
+                Text(subtitle, style = Type.subheadline, color = Theme.inkSoft)
+            }
             if (!about.isNullOrEmpty()) {
                 Text(about, style = Type.footnote, color = Theme.inkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
             }
@@ -598,3 +601,7 @@ private class Stored<T>(private val state: MutableState<T>, private val write: (
     override fun component1(): T = value
     override fun component2(): (T) -> Unit = { value = it }
 }
+
+/// A translation that says the same as the title, as every English title does in the English course:
+/// it is left out rather than shown twice.
+fun String.repeats(other: String): Boolean = trim().equals(other.trim(), ignoreCase = true)

@@ -94,7 +94,7 @@ fun SceneTile(entry: UnitEntry, number: Int, tone: Color) {
     }
     Column(Modifier.fillMaxWidth().alpha(if (entry.open) 1f else 0.5f).cardSurface(radius = 18.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f)) {
-            if (unit is AlphabetUnit) LetterTile(Modifier.matchParentSize())
+            if (unit is AlphabetUnit) LetterTile((unit as AlphabetUnit).letters, Modifier.matchParentSize())
             else RemoteImage(store.asset("assets/scenes/${entry.id}-thumb.jpg"), Modifier.matchParentSize())
             Box(Modifier.align(Alignment.TopStart).padding(8.dp)) { NumberBadge(number, tone, size = 28.dp) }
             if (progress.sceneDone(entry.id)) {
@@ -105,7 +105,8 @@ fun SceneTile(entry: UnitEntry, number: Int, tone: Color) {
         }
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Theme.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, style = Type.footnote, color = Theme.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // the English course's titles are English already: no second line saying the same
+            Text(if (subtitle.repeats(title)) " " else subtitle, style = Type.footnote, color = Theme.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
             ProgressBar(fraction, tone = tone, height = 5.dp, modifier = Modifier.padding(top = 6.dp))
         }
     }
@@ -113,13 +114,16 @@ fun SceneTile(entry: UnitEntry, number: Int, tone: Color) {
 
 /// The alphabet's tile.
 @Composable
-fun LetterTile(modifier: Modifier = Modifier) {
+fun LetterTile(letters: List<Letter>, modifier: Modifier = Modifier) {
+    // three letters of the course, its own letters first ("Ąą Ćć Ęę" in Polish, "Aa Bb Cc" in English)
+    val own = letters.filter { it.special == true }
+    val sample = (if (own.size >= 3) own else letters).take(3).joinToString(" ") { it.l + it.l.lowercase() }
     Box(
         modifier.background(Brush.linearGradient(listOf(Theme.sun, Theme.accent.copy(alpha = 0.8f)))),
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            "Aą Ćć Łł",
+            sample,
             style = TextStyle(
                 fontSize = 30.sp, fontWeight = FontWeight.Black, color = Color.White,
                 shadow = Shadow(Color.Black.copy(alpha = 0.2f), Offset(0f, 2f), 4f),
