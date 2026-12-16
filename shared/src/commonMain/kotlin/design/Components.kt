@@ -431,7 +431,7 @@ fun HintButton(text: String, tone: Color = Theme.accent) {
 
 /// A round button that says a text in the course language.
 @Composable
-fun SpeakButton(text: String, pitch: Double = 1.0, size: Dp = 36.dp, onlyRecorded: Boolean = false) {
+fun SpeakButton(text: String, pitch: Double = 1.0, size: Dp = 36.dp, onlyRecorded: Boolean = false, onTap: (() -> Unit)? = null) {
     // Shown only when the text has a recording (or the learner chose the device's voice): for texts
     // the website never says aloud, so they are not left to the device's voice.
     if (onlyRecorded && !Speaker.canSay(text)) return
@@ -442,7 +442,10 @@ fun SpeakButton(text: String, pitch: Double = 1.0, size: Dp = 36.dp, onlyRecorde
             .size(size)
             .clip(CircleShape)
             .background(Theme.accent.copy(alpha = 0.12f))
-            .tappable(label = T("Listen")) { Speaker.say(text, store.voice, pitch) },
+            .tappable(label = T("Listen")) {
+                onTap?.invoke() // for example to show the example's picture at the top
+                Speaker.say(text, store.voice, pitch)
+            },
     ) {
         Icon(symbol("speaker.wave.2.fill"), null, tint = Theme.accent, modifier = Modifier.size(size * 0.5f))
     }

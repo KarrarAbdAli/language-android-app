@@ -124,7 +124,7 @@ fun ExampleRow(example: GrammarExample, rules: CourseRules?, show: () -> Unit) {
                 RichText(example.text, style = TextStyle(fontSize = 19.sp, fontWeight = FontWeight.SemiBold), color = Theme.ink)
                 Text(example.t(store.lang), style = Type.subheadline, color = Theme.inkSoft)
             }
-            SpeakButton(example.text, size = 32.dp)
+            SpeakButton(example.text, size = 32.dp, onTap = show)
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -206,7 +206,10 @@ fun GrammarTableView(table: GrammarTable, show: (Pic) -> Unit) {
                             when (cell) {
                                 is TableCell.Text -> RichText(
                                     cell.text, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold), color = Theme.ink,
-                                    modifier = Modifier.tappable { Speaker.say(cell.text, store.voice) },
+                                    modifier = Modifier.tappable {
+                                        pics?.getOrNull(r)?.let(show)
+                                        Speaker.say(cell.text, store.voice)
+                                    },
                                 )
                                 is TableCell.Meaning -> Text(cell.text(store.lang), style = Type.subheadline, color = Theme.inkSoft)
                                 null -> {}
