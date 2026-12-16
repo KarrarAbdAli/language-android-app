@@ -190,7 +190,13 @@ fun SceneCanvas(
                         "scope", if (follow.value) T("Stop zooming to each word") else T("Zoom to each word"), on = follow.value,
                     ) { follow.value = !follow.value }
                 }
-                if (numbers != null) NumbersButton(numbers.value) { numbers.value = !numbers.value }
+                // an open eye while the numbers show; struck through once they are hidden
+                if (numbers != null) {
+                    ZoomButton(
+                        if (numbers.value) "eye" else "eye.slash",
+                        if (numbers.value) T("Hide numbers") else T("Show numbers"),
+                    ) { numbers.value = !numbers.value }
+                }
             }
         }
 
@@ -243,39 +249,5 @@ private fun ZoomButton(symbol: String, label: String, on: Boolean = false, actio
             .clearAndSetSemantics { contentDescription = label; role = Role.Button; selected = on },
     ) {
         Icon(symbol(symbol), null, tint = if (on) Color.White else Theme.ink, modifier = Modifier.size(20.dp))
-    }
-}
-
-/// Hides the numbers on the picture, or shows them again: a small dot with a 1, struck through when hidden.
-@Composable
-private fun NumbersButton(on: Boolean, action: () -> Unit) {
-    val label = if (on) T("Hide numbers") else T("Show numbers")
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .size(38.dp)
-            .shadow(3.dp, CircleShape)
-            .background(Theme.card.copy(alpha = 0.92f), CircleShape)
-            .clickable(role = Role.Button, onClick = action)
-            .clearAndSetSemantics { contentDescription = label; role = Role.Button },
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(22.dp)
-                .graphicsLayer { alpha = if (on) 1f else 0.55f }
-                .background(Color.White, CircleShape)
-                .border(2.dp, Theme.sun, CircleShape),
-        ) {
-            Text("1", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = hex("#1D2A44"), maxLines = 1)
-        }
-        if (!on) {
-            Box(
-                Modifier
-                    .size(width = 30.dp, height = 3.dp)
-                    .graphicsLayer { rotationZ = -45f }
-                    .background(Theme.ink, CircleShape),
-            )
-        }
     }
 }
