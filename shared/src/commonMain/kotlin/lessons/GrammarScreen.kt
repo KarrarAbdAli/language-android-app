@@ -55,23 +55,13 @@ fun GrammarScreen(lesson: GrammarLesson) {
         shown = null
     }
 
+    // most grammar pictures are square: a 4:3 stage shows them larger, whole, on a soft backdrop
     PinnedPictureLayout(
-        aspect = 2f,
+        aspect = 4f / 3f,
         maxShare = 0.3f,
         scrollKey = step,
         picture = {
-            Box(Modifier.fillMaxSize()) {
-                Crossfade(shown ?: lesson.hero) { pic -> PicView(pic, Modifier.fillMaxSize()) }
-                if (shown != null) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).size(36.dp).clip(CircleShape)
-                            .background(Theme.card.copy(alpha = 0.9f)).tappable(label = T("Show the lesson picture")) { shown = null },
-                    ) {
-                        Icon(symbol("arrow.uturn.backward"), null, tint = Theme.ink, modifier = Modifier.size(16.dp))
-                    }
-                }
-            }
+            Crossfade(shown ?: lesson.hero) { pic -> PicView(pic, Modifier.fillMaxSize()) }
         },
         bar = {
             StepBar(listOf(LessonStep.Learn, LessonStep.Lab, LessonStep.Practice), step, ::choose, label = { it.title },

@@ -11,14 +11,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -74,29 +79,103 @@ fun RemoteImage(url: String?, modifier: Modifier = Modifier) {
     }
 }
 
+/// Set by the picture pinned at the top of a lesson (`PinnedPictureLayout`): there a painting of
+/// another shape than its frame shows whole instead of cut to fill it, so no head is cut off.
+val LocalWholePaintings = staticCompositionLocalOf { false }
+
+/// True when filling the frame would cut away more than a sixth of the painting,
+/// as with a square painting in a wide frame.
+fun cutsMuch(imageW: Float, imageH: Float, frameW: Float, frameH: Float): Boolean {
+    if (imageW <= 0f || imageH <= 0f || frameW <= 0f || frameH <= 0f) return false
+    val r = (imageW / imageH) / (frameW / frameH)
+    return max(r, 1 / r) > 1.2f
+}
+
+/// A tiny copy of a painting. Drawn large it is a soft blur of the painting, on every Android
+/// version (Modifier.blur needs Android 12). Shrunk a quarter at a time, so every pixel counts.
+private fun softCopy(image: ImageBitmap): ImageBitmap {
+    var src = image
+    val short = 12
+    while (min(src.width, src.height) > short) {
+        val k = max(min(src.width, src.height) / 4, short).toFloat() / min(src.width, src.height)
+        val w = max((src.width * k).roundToInt(), 1)
+        val h = max((src.height * k).roundToInt(), 1)
+        val out = ImageBitmap(w, h)
+        androidx.compose.ui.graphics.Canvas(out).drawImageRect(
+            src, IntOffset.Zero, IntSize(src.width, src.height), IntOffset.Zero, IntSize(w, h),
+            Paint().apply { filterQuality = FilterQuality.Low },
+        )
+        src = out
+    }
+    return src
+}
+
 /// A painting that fills its frame, slid or zoomed so that its focus point stays in view.
+/// At the top of a lesson, a painting whose shape is far from its frame's shows whole (`WholePainting`).
 @Composable
 fun PaintingView(path: String, focus: Focus? = null, modifier: Modifier = Modifier, ring: Boolean = false) {
     val store = LocalCourseStore.current
+    val whole = LocalWholePaintings.current && (focus?.z ?: 1.0) <= 1.0
     LoadedImage(store.asset(path), modifier.clipToBounds()) { image ->
+        BoxWithConstraints(Modifier.matchParentSize()) {
+            val frame = constraints
+            if (whole && cutsMuch(image.width.toFloat(), image.height.toFloat(), frame.maxWidth.toFloat(), frame.maxHeight.toFloat())) {
+                WholePainting(image, Modifier.matchParentSize())
+            } else {
+                FilledPainting(image, focus, ring, Modifier.matchParentSize())
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilledPainting(image: ImageBitmap, focus: Focus?, ring: Boolean, modifier: Modifier) {
+    Canvas(modifier) {
+        val frame = size
+        val fill = max(frame.width / image.width, frame.height / image.height)
+        val scale = fill * max(focus?.z ?: 1.0, 1.0).toFloat()
+        val w = image.width * scale
+        val h = image.height * scale
+        val fx = ((focus?.x ?: 50.0) / 100).toFloat()
+        val fy = ((focus?.y ?: 50.0) / 100).toFloat()
+        val x = min(0f, max(frame.width - w, frame.width / 2 - fx * w))
+        val y = min(0f, max(frame.height - h, frame.height / 2 - fy * h))
+        drawImage(image, dstOffset = IntOffset(x.roundToInt(), y.roundToInt()), dstSize = IntSize(w.roundToInt(), h.roundToInt()))
+        // a white ring on the focus point, to show which thing it is
+        if (ring && focus != null) {
+            val r = min(frame.width, frame.height) * 0.17f
+            val at = Offset(x + fx * w, y + fy * h)
+            drawCircle(Color.Black.copy(alpha = 0.3f), r, at, style = Stroke(5.dp.toPx()))
+            drawCircle(Color.White, r, at, style = Stroke(3.dp.toPx()))
+        }
+    }
+}
+
+/// A whole painting in a frame of another shape: the painting fits inside, and a soft, blurred copy
+/// of it fills the rest, so nothing is cut off and the frame never shows empty bands.
+@Composable
+private fun WholePainting(image: ImageBitmap, modifier: Modifier) {
+    val soft = remember(image) { softCopy(image) }
+    Box(modifier) {
+        // the tiny copy drawn large is soft already; the blur (Android 12 and later) smooths it out
+        Image(
+            soft, null, Modifier.matchParentSize().blur(18.dp, BlurredEdgeTreatment.Rectangle),
+            contentScale = ContentScale.Crop, filterQuality = FilterQuality.Low,
+        )
+        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.12f)))
         Canvas(Modifier.matchParentSize()) {
             val frame = size
-            val fill = max(frame.width / image.width, frame.height / image.height)
-            val scale = fill * max(focus?.z ?: 1.0, 1.0).toFloat()
-            val w = image.width * scale
-            val h = image.height * scale
-            val fx = ((focus?.x ?: 50.0) / 100).toFloat()
-            val fy = ((focus?.y ?: 50.0) / 100).toFloat()
-            val x = min(0f, max(frame.width - w, frame.width / 2 - fx * w))
-            val y = min(0f, max(frame.height - h, frame.height / 2 - fy * h))
-            drawImage(image, dstOffset = IntOffset(x.roundToInt(), y.roundToInt()), dstSize = IntSize(w.roundToInt(), h.roundToInt()))
-            // a white ring on the focus point, to show which thing it is
-            if (ring && focus != null) {
-                val r = min(frame.width, frame.height) * 0.17f
-                val at = androidx.compose.ui.geometry.Offset(x + fx * w, y + fy * h)
-                drawCircle(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.3f), r, at, style = androidx.compose.ui.graphics.drawscope.Stroke(5.dp.toPx()))
-                drawCircle(androidx.compose.ui.graphics.Color.White, r, at, style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
+            val fit = min(frame.width / image.width, frame.height / image.height)
+            val w = image.width * fit
+            val h = image.height * fit
+            val x = (frame.width - w) / 2
+            val y = (frame.height - h) / 2
+            // a soft shadow around the painting
+            for (k in 1..4) {
+                val d = k * 2.dp.toPx()
+                drawRect(Color.Black.copy(alpha = 0.035f), Offset(x - d, y - d + 2.dp.toPx()), Size(w + 2 * d, h + 2 * d))
             }
+            drawImage(image, dstOffset = IntOffset(x.roundToInt(), y.roundToInt()), dstSize = IntSize(w.roundToInt(), h.roundToInt()))
         }
     }
 }

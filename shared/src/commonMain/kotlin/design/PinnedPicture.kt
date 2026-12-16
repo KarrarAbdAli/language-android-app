@@ -77,6 +77,8 @@ fun PinnedPictureLayout(
             )
         }
     }
+    // a painting of another shape (a square one in this wide frame) shows whole here, never cut to fill it
+    val stagedPicture: @Composable () -> Unit = { CompositionLocalProvider(LocalWholePaintings provides true) { picture() } }
     // the picture on its stage: inset from the edges, round corners, a hairline edge and a soft shadow
     val stage = RoundedCornerShape(22.dp)
     val staged = Modifier
@@ -89,7 +91,7 @@ fun PinnedPictureLayout(
             val width = maxOf(minOf(maxWidth * 0.55f - 24.dp, (maxHeight - 24.dp) * aspect), 0.dp)
             Row(Modifier.fillMaxSize()) {
                 Box(Modifier.width(width + 24.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(width, width / aspect).then(staged)) { picture() }
+                    Box(Modifier.size(width, width / aspect).then(staged)) { stagedPicture() }
                 }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     bar()
@@ -105,7 +107,7 @@ fun PinnedPictureLayout(
                     Modifier.padding(start = inset, end = inset, top = if (keyboard) 0.dp else 6.dp, bottom = if (keyboard) 0.dp else 8.dp)
                         .fillMaxWidth().height(height).then(if (keyboard) Modifier.clipToBounds() else staged),
                 ) {
-                    picture()
+                    stagedPicture()
                 }
                 bar()
                 scroller(Modifier.weight(1f).fillMaxWidth())
