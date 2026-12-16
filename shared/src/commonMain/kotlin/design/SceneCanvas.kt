@@ -48,6 +48,8 @@ import kotlin.math.roundToInt
 /// A painted scene with its numbered dots. The whole picture is always in view; pinch or use the
 /// zoom buttons to look closer, and the dots keep their size so that close ones move apart.
 /// The chosen dot sits on top. A tap on a dot always counts at once: there is no double-tap.
+/// With `numbers`, a button in the corner hides the dots to show the painting itself; with `follow`,
+/// another one makes the picture zoom to each word as it is chosen.
 @Composable
 fun SceneCanvas(
     image: ImageBitmap?,
@@ -55,6 +57,8 @@ fun SceneCanvas(
     selected: Int?,
     heard: Set<Int> = emptySet(),
     tone: Color = Theme.sun,
+    numbers: MutableState<Boolean>? = null,
+    follow: MutableState<Boolean>? = null,
     modifier: Modifier = Modifier,
     onTap: (Int) -> Unit,
 ) {
@@ -78,11 +82,15 @@ fun SceneCanvas(
             return Offset(x.coerceIn(-maxX, maxX), y.coerceIn(-maxY, maxY))
         }
 
-        /// The pan that puts dot `index` in the middle, as far as the picture allows.
+        /// The pan that puts word `index` (the middle of its thing) in the middle, as far as the picture allows.
         fun focus(index: Int, z: Float): Offset {
-            val item = items[index]
-            return clamp((0.5f - item.x.toFloat() / 100) * w * z, (0.5f - item.y.toFloat() / 100) * h * z, z)
+            val lens = items[index].lens((1 / aspect).toDouble())
+            return clamp((0.5f - lens.x.toFloat() / 100) * w * z, (0.5f - lens.y.toFloat() / 100) * h * z, z)
         }
+
+        /// How close to come when following the chosen word: the whole thing with some of the scene around it.
+        fun followZoom(index: Int): Float =
+            (0.55 / items[index].lens((1 / aspect).toDouble()).s).toFloat().coerceIn(1.6f, maxZoom)
 
         fun animateTo(z: Float, pan: Offset) {
             scope.launch { zoom.animateTo(z, spring()) }
@@ -90,10 +98,29 @@ fun SceneCanvas(
             scope.launch { panY.animateTo(pan.y, spring()) }
         }
 
-        // when zoomed in, slide the chosen word into view
         LaunchedEffect(selected) {
-            if (selected != null && selected < items.size && zoom.value > 1) animateTo(zoom.value, focus(selected, zoom.value))
+            if (selected == null || selected >= items.size) return@LaunchedEffect
+            if (follow?.value == true) {
+                val next = followZoom(selected)
+                animateTo(next, focus(selected, next))
+            } else if (zoom.value > 1) {
+                // when zoomed in, slide the chosen word into view
+                animateTo(zoom.value, focus(selected, zoom.value))
+            }
         }
+        val following = follow?.value
+        var firstFollow by remember { mutableStateOf(true) }
+        LaunchedEffect(following) {
+            if (firstFollow) { firstFollow = false; return@LaunchedEffect }
+            if (following == true && selected != null && selected < items.size) {
+                val next = followZoom(selected)
+                animateTo(next, focus(selected, next))
+            } else if (following == false) {
+                animateTo(1f, Offset.Zero)
+            }
+        }
+        val showDots = numbers?.value ?: true
+        val dotAlpha by animateFloatAsState(if (showDots) 1f else 0f)
 
         Box(
             Modifier
@@ -138,16 +165,32 @@ fun SceneCanvas(
                             val s = (if (pressed) 0.9f else 1f) / zoom.value
                             scaleX = s
                             scaleY = s
+                            alpha = dotAlpha
                         }
-                        .clickable(source, null) { onTap(index) }
-                        .clearAndSetSemantics {
-                            contentDescription = T("{n}, {word}", mapOf("word" to Markup.plain(item.w)), n = index + 1)
-                            role = Role.Button
-                            this.selected = selected == index
-                        },
+                        .then(
+                            if (showDots) Modifier.clickable(source, null) { onTap(index) }
+                                .clearAndSetSemantics {
+                                    contentDescription = T("{n}, {word}", mapOf("word" to Markup.plain(item.w)), n = index + 1)
+                                    role = Role.Button
+                                    this.selected = selected == index
+                                }
+                            else Modifier.clearAndSetSemantics { },
+                        ),
                 ) {
                     SceneDot(index + 1, selected == index, heard = index in heard, tone = tone, size = dot)
                 }
+            }
+        }
+
+        // the buttons in the top corner: zoom to each word or not, and hide or show the numbers
+        if (numbers != null || follow != null) {
+            Row(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (follow != null) {
+                    ZoomButton(
+                        "scope", if (follow.value) T("Stop zooming to each word") else T("Zoom to each word"), on = follow.value,
+                    ) { follow.value = !follow.value }
+                }
+                if (numbers != null) NumbersButton(numbers.value) { numbers.value = !numbers.value }
             }
         }
 
@@ -187,8 +230,26 @@ fun SceneDot(number: Int, selected: Boolean, heard: Boolean = false, tone: Color
     }
 }
 
+/// A round button on the picture; `on` (a toggle that is on) fills it with the accent colour.
 @Composable
-private fun ZoomButton(symbol: String, label: String, action: () -> Unit) {
+private fun ZoomButton(symbol: String, label: String, on: Boolean = false, action: () -> Unit) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(38.dp)
+            .shadow(3.dp, CircleShape)
+            .background(if (on) Theme.accent else Theme.card.copy(alpha = 0.92f), CircleShape)
+            .clickable(role = Role.Button, onClick = action)
+            .clearAndSetSemantics { contentDescription = label; role = Role.Button; selected = on },
+    ) {
+        Icon(symbol(symbol), null, tint = if (on) Color.White else Theme.ink, modifier = Modifier.size(20.dp))
+    }
+}
+
+/// Hides the numbers on the picture, or shows them again: a small dot with a 1, struck through when hidden.
+@Composable
+private fun NumbersButton(on: Boolean, action: () -> Unit) {
+    val label = if (on) T("Hide numbers") else T("Show numbers")
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -198,6 +259,23 @@ private fun ZoomButton(symbol: String, label: String, action: () -> Unit) {
             .clickable(role = Role.Button, onClick = action)
             .clearAndSetSemantics { contentDescription = label; role = Role.Button },
     ) {
-        Icon(symbol(symbol), null, tint = Theme.ink, modifier = Modifier.size(20.dp))
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(22.dp)
+                .graphicsLayer { alpha = if (on) 1f else 0.55f }
+                .background(Color.White, CircleShape)
+                .border(2.dp, Theme.sun, CircleShape),
+        ) {
+            Text("1", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = hex("#1D2A44"), maxLines = 1)
+        }
+        if (!on) {
+            Box(
+                Modifier
+                    .size(width = 30.dp, height = 3.dp)
+                    .graphicsLayer { rotationZ = -45f }
+                    .background(Theme.ink, CircleShape),
+            )
+        }
     }
 }

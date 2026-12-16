@@ -100,6 +100,10 @@ fun SceneScreen(scene: SceneUnit, initialMode: SceneMode = SceneMode.Learn) {
     val player = remember(scene.id) { ReadAlong() }
     /// "Cover and say": the words hide; the voice says the number, the learner says the word.
     var cover by rememberStored("scene.cover", false)
+    /// Learn: the numbers on the picture (a button on its corner hides them to show the painting).
+    val showNumbers = rememberStored("scene.dots", true)
+    /// Learn: the picture zooms to each word as it is chosen.
+    val follow = rememberStored("scene.follow", false)
     /// The voice says each word's number first (Settings can turn it off).
     val sayNumbers = remember { Settings().getBoolean(SayNumbers.key, true) }
     /// Covered words the voice has said (or the learner tapped) this round.
@@ -277,6 +281,8 @@ fun SceneScreen(scene: SceneUnit, initialMode: SceneMode = SceneMode.Learn) {
                     SceneCanvas(
                         image, scene.items, canvasSelection,
                         heard = if (mode == SceneMode.Games) rounds.rightItems else heard, tone = tone,
+                        numbers = if (mode == SceneMode.Learn) showNumbers else null,
+                        follow = if (mode == SceneMode.Learn) follow else null,
                         modifier = Modifier.fillMaxSize().background(Theme.ink.copy(alpha = 0.06f)),
                         onTap = ::tapDot,
                     )

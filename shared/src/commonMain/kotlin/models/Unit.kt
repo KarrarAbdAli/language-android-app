@@ -62,8 +62,11 @@ data class SceneItem(
     /// Where the label line points, when not at the dot.
     val lx: Double? = null,
     val ly: Double? = null,
-    /// How much of the picture a close-up shows (0 to 1).
+    /// How much of the picture a close-up shows (0 to 1), for a word with no `box`.
     val zoom: Double? = null,
+    /// The thing under the dot: [left, top, right, bottom] in percent of the picture. A close-up
+    /// centres on it and zooms until the whole thing fits (`lens`).
+    val box: List<Double>? = null,
     /// A memory hint. Show it only in the learner's own language (`only`), never the English instead.
     val hint: Localized? = null,
 )

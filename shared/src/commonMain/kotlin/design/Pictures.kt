@@ -32,6 +32,7 @@ import com.karrarabdali.languages.data.ImageStore
 import com.karrarabdali.languages.data.LocalCourseStore
 import com.karrarabdali.languages.models.*
 import kotlinx.coroutines.CancellationException
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -136,18 +137,19 @@ fun SceneCrop(img: String, item: SceneItem, ring: Boolean = true, modifier: Modi
         Canvas(Modifier.matchParentSize()) {
             val w = size.width
             val h = size.height
-            // The website's crop (picCrop) for a square frame. A wide or tall frame
+            // The website's crop (sceneCrop) for a square frame. A wide or tall frame
             // keeps the same zoom on its shorter side and shows more on the longer one.
-            val zoom = (0.8 / (item.zoom ?: 0.2)).coerceIn(2.5, 7.0).toFloat()
             val ratio = image.height.toFloat() / max(image.width, 1)
-            val bgW = max(max(zoom * min(w, h), w), h / ratio)
+            val lens = item.lens(ratio.toDouble())
+            val bgW = max(max(min(w, h) / lens.s.toFloat(), w), h / ratio)
             val bgH = bgW * ratio
-            val px = if (bgW > w) ((item.x.toFloat() / 100 * bgW - w / 2) / (bgW - w)).coerceIn(0f, 1f) else 0.5f
-            val py = if (bgH > h) ((item.y.toFloat() / 100 * bgH - h / 2) / (bgH - h)).coerceIn(0f, 1f) else 0.5f
+            val px = if (bgW > w) ((lens.x.toFloat() / 100 * bgW - w / 2) / (bgW - w)).coerceIn(0f, 1f) else 0.5f
+            val py = if (bgH > h) ((lens.y.toFloat() / 100 * bgH - h / 2) / (bgH - h)).coerceIn(0f, 1f) else 0.5f
             val ox = (w - bgW) * px
             val oy = (h - bgH) * py
             drawImage(image, dstOffset = IntOffset(ox.roundToInt(), oy.roundToInt()), dstSize = IntSize(bgW.roundToInt(), bgH.roundToInt()))
-            if (ring) {
+            // a close-up that fits the whole thing needs no ring to show which it is
+            if (ring && !lens.fits) {
                 val d = min(w, h) * 0.3f
                 val center = Offset(bgW * item.x.toFloat() / 100 + ox, bgH * item.y.toFloat() / 100 + oy)
                 val line = 3.dp.toPx()
@@ -158,17 +160,32 @@ fun SceneCrop(img: String, item: SceneItem, ring: Boolean = true, modifier: Modi
     }
 }
 
+/// The part of the scene a close-up of a word shows (docs/api.md, Close-ups): centred on the
+/// thing's box and wide enough for all of it, or around the dot for a word with no box.
+/// `s` is the width shown as a part of the picture's width.
+data class Lens(val x: Double, val y: Double, val s: Double, val fits: Boolean)
+
+/// `k` is the picture's height / width.
+fun SceneItem.lens(k: Double = 9.0 / 16): Lens {
+    val b = box
+    if (b == null || b.size != 4) return Lens(x, y, ((zoom ?: 0.2) / 0.8).coerceIn(1.0 / 7, 0.4), false)
+    val s = (hypot((b[2] - b[0]) / 100, (b[3] - b[1]) / 100 * k) * 1.15).coerceIn(0.08, minOf(k, 0.42))
+    return Lens((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, s, true)
+}
+
 /// The part of a 16:9 scene that a square close-up of this word shows (`SceneCrop`), in percent
 /// of the picture. Near an edge the close-up slides inwards, so the word is off centre.
 val SceneItem.cropWindow: Rect
     get() {
-        val zoom = (0.8 / (this.zoom ?: 0.2)).coerceIn(2.5, 7.0)
+        val lens = lens()
+        val zoom = 1 / lens.s
         val tall = zoom * 9 / 16
-        val px = ((x / 100 * zoom - 0.5) / (zoom - 1)).coerceIn(0.0, 1.0)
-        val py = ((y / 100 * tall - 0.5) / (tall - 1)).coerceIn(0.0, 1.0)
+        val px = if (zoom > 1) ((lens.x / 100 * zoom - 0.5) / (zoom - 1)).coerceIn(0.0, 1.0) else 0.5
+        val py = if (tall > 1) ((lens.y / 100 * tall - 0.5) / (tall - 1)).coerceIn(0.0, 1.0) else 0.5
+        val t = max(tall, 1.0)
         val left = px * (1 - 1 / zoom) * 100
-        val top = py * (1 - 1 / tall) * 100
-        return Rect(left.toFloat(), top.toFloat(), (left + 100 / zoom).toFloat(), (top + 100 / tall).toFloat())
+        val top = py * (1 - 1 / t) * 100
+        return Rect(left.toFloat(), top.toFloat(), (left + 100 / zoom).toFloat(), (top + 100 / t).toFloat())
     }
 
 /// Another word whose dot is in this word's close-up, with a small margin. A quiz never offers

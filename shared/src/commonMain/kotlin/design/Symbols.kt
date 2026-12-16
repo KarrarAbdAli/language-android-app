@@ -58,6 +58,7 @@ fun symbol(name: String): ImageVector = when (name) {
     "forward.fill" -> Icons.Filled.FastForward
     "magnifyingglass" -> Icons.Filled.Search
     "plus.magnifyingglass" -> Icons.Filled.ZoomIn
+    "scope" -> Icons.Filled.CenterFocusStrong
     "arrow.down.right.and.arrow.up.left" -> Icons.Filled.CloseFullscreen
     "link" -> Icons.Filled.Link
     "checkmark.circle" -> Icons.Outlined.CheckCircle

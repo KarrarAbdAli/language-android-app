@@ -88,8 +88,8 @@ class ScenePointer {
 
 val LocalScenePointer = staticCompositionLocalOf<ScenePointer?> { null }
 
-/// How far the stage zooms in: about as close as a close-up, never so close that it blurs.
-fun stageZoom(item: SceneItem): Double = (0.5 / (item.zoom ?: 0.2)).coerceIn(1.8, 3.2)
+/// How far the stage zooms in: the whole thing with some of the scene around it, never so close that it blurs.
+fun stageZoom(item: SceneItem): Double = (0.625 / item.lens().s).coerceIn(1.4, 3.2)
 
 /// The scene at the top of its grammar. Tapping an example or a close-up zooms it to that thing, with
 /// a ring on it and its name; the button in the corner shows the whole picture again.
