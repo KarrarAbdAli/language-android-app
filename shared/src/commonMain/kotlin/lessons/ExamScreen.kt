@@ -142,7 +142,7 @@ fun ExamBody(exam: Exam) {
                 val key = "$p-${group.n}.${item.n}"
                 val worth = item.points?.let { it / item.slots } ?: each
                 total += worth * item.slots
-                right += worth * item.score(letters[key], rated[key], group.limit)
+                right += worth * item.score(letters[key], rated[key], group.limit, group.options?.size)
             }
         }
         return right to total
@@ -347,7 +347,10 @@ private fun Overview(exam: Exam, once: Boolean, setOnce: (Boolean) -> Unit, star
         Text(
             if (exam.answers == ExamBank.Answers.None)
                 T("The tasks, numbers and letters are as printed on the paper. No answer key is published for past papers, so you see your answers at the end, next to the transcript.")
-            else T("The tasks, numbers and letters are as printed on the paper. Listening, reading and grammar are marked with the official key; writing you check yourself."),
+            // grammar has a part of its own, or goes with reading (Polish B1: z rozpoznawaniem struktur gramatycznych; telc: Sprachbausteine)
+            else if (exam.parts.any { it.id == "grammar" || Regex("gramat|grammatik|sprachbaustein", RegexOption.IGNORE_CASE).containsMatchIn(it.title) })
+                T("The tasks, numbers and letters are as printed on the paper. Listening, reading and grammar are marked with the official key; writing you check yourself.")
+            else T("The tasks, numbers and letters are as printed on the paper. Listening and reading are marked with the official key; writing you check yourself."),
             style = Type.subheadline, color = Theme.ink,
         )
     }
@@ -433,6 +436,10 @@ private fun PartView(
         )
     }
     p.text?.let { RichText(it, Modifier.fillMaxWidth().card(), style = TextStyle(fontSize = 18.sp, lineHeight = 26.sp)) }
+    // the part's official recording and its lead come first, as printed (TestDaF speaking: the
+    // master tape reads each task and times it)
+    p.audio?.let { OfficialAudio(listOfNotNull(p.copy?.let(store::asset), it)) }
+    p.lead?.let { Text(it, style = Type.footnote, fontWeight = FontWeight.Black, color = Theme.ink) }
     p.tasks?.forEachIndexed { t, task ->
         ExamTaskView(task, t + 1, answers["$index-$t"]) { answers["$index-$t"] = it }
     }
@@ -440,6 +447,12 @@ private fun PartView(
     p.items?.forEachIndexed { i, item ->
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(item.title(store.lang), style = Type.headline, color = Theme.ink)
+            // a chart or picture to describe (TestDaF: two charts), shown whole on white
+            item.img?.let {
+                Box(Modifier.background(androidx.compose.ui.graphics.Color.White, RoundedCornerShape(12.dp)).padding(6.dp)) {
+                    FitImage(it, 760.dp, 900.dp, label = item.alt?.invoke(store.lang) ?: T("The picture printed with the task."))
+                }
+            }
             ExamWriting("$index-$i", item.prompt, item.model, item.words, item.checklist, texts)
         }
     }
@@ -450,8 +463,6 @@ private fun PartView(
             listen = listen, examiner = p.examiner, file = if (listen == null) null else clip(c),
         )
     }
-    p.audio?.let { OfficialAudio(listOfNotNull(p.copy?.let(store::asset), it)) }
-    p.lead?.let { Text(it, style = Type.footnote, fontWeight = FontWeight.Black, color = Theme.ink) }
     val groups = p.shown(taken)
     groups.forEachIndexed { g, group ->
         key(group.n) {
@@ -507,7 +518,7 @@ private fun SelfCheck(own: List<OwnAnswer>, letters: SnapshotStateMap<String, St
 
 /// A letter with its option's words, so the review reads on its own: "B) No, go ahead."
 private fun shown(k: String?, item: ExamItem, group: ExamGroup): String? {
-    if (k == null || item.pick != null) return k
+    if (k == null || item.pick != null || item.tick == true) return k
     val o = (item.opts ?: group.options ?: emptyList()).firstOrNull { it.k == k } ?: return k
     if (o.text.isEmpty()) return k
     return if (o.k == o.text) o.text else "${o.k}) ${o.text}"
@@ -587,7 +598,7 @@ private fun ExamResult(
                 for (item in group.marked.filter { it.model == null }) {
                     val mine = letters["$p-${group.n}.${item.n}"]
                     val key = item.accept?.joinToString(" / ") ?: item.a
-                    val ok = item.isRight(mine, group.limit)
+                    val ok = if (item.tick == true) item.tickShare(mine, group.options?.size) == 1.0 else item.isRight(mine, group.limit)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (key != null) Icon(symbol(if (ok) "checkmark.circle.fill" else "xmark.circle.fill"), null, tint = if (ok) Theme.good else Theme.bad, modifier = Modifier.size(20.dp))
                         else Icon(symbol("circle.dashed"), null, tint = Theme.inkSoft, modifier = Modifier.size(20.dp))
@@ -600,7 +611,8 @@ private fun ExamResult(
                             Text(T("Yours: {answer}", mapOf("answer" to (shown(mine, item, group) ?: "—"))), style = Type.footnote, color = Theme.inkSoft)
                             if (key != null && !ok) {
                                 Text(
-                                    T("Answer: {answer}", mapOf("answer" to (if (item.accept == null) shown(key, item, group) ?: key else key))),
+                                    // — : no box ticked
+                                    T("Answer: {answer}", mapOf("answer" to (if (item.accept == null) shown(key, item, group) ?: key else key).ifEmpty { "—" })),
                                     style = Type.footnote, color = Theme.good,
                                 )
                                 group.limit?.let { limit ->
@@ -725,12 +737,15 @@ fun ExamWriting(key: String, prompt: String, model: String?, words: WordRange?, 
     Column(Modifier.fillMaxWidth().card(padding = 14.dp, radius = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (prompt.isNotEmpty()) RichText(prompt, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold))
         WritingBox(text, { texts[key] = it })
-        words?.let {
+        if (words != null && words.aim > 0) {
             Text(
-                T("{n} words · aim for {aim} ({min} to {max})", mapOf("aim" to it.aim, "min" to it.min, "max" to it.max), n = count),
+                T("{n} words · aim for {aim} ({min} to {max})", mapOf("aim" to words.aim, "min" to words.min, "max" to words.max), n = count),
                 style = Type.footnote, fontWeight = FontWeight.SemiBold,
-                color = if (count >= it.min && count <= it.max) Theme.good else Theme.inkSoft,
+                color = if (count >= words.min && count <= words.max) Theme.good else Theme.inkSoft,
             )
+        } else {
+            // aim 0 or no range: the paper gives no length
+            Text(T("{n} words.", mapOf("n" to count)), style = Type.footnote, fontWeight = FontWeight.SemiBold, color = Theme.inkSoft)
         }
         for (point in checklist) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

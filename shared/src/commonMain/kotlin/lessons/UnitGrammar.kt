@@ -166,6 +166,7 @@ fun UnitGrammarView(scene: SceneUnit) {
         val questions: List<Question> = when (scene.grammar) {
             "numbers" -> Counting(store.course?.numbers ?: emptyList(), store.lang).questions(nouns)
             "gender" -> GenderLab.questions(scene)
+            "der-die-das" -> DerDieDasLab.questions(scene, store.course?.art)
             else -> WhatIsLab.questions(scene)
         }
         quiz = QuizModel(questions)
@@ -188,6 +189,7 @@ fun UnitGrammarView(scene: SceneUnit) {
             when (scene.grammar) {
                 "numbers" -> CountingLab(scene, nouns, ::practice)
                 "gender" -> GenderLab(scene, ::practice)
+                "der-die-das" -> DerDieDasLab(scene, ::practice)
                 else -> WhatIsLab(scene, ::practice)
             }
         }
@@ -508,6 +510,63 @@ fun GenderLab(scene: SceneUnit, practice: () -> Unit) {
             PictureWordGrid(GenderLab.words(scene)) { item ->
                 PictureWord(scene.img, item, "${GenderLab.word[item.g]} ${item.w}", item.g?.rawValue)
             }
+        }
+    }
+}
+
+// MARK: der, die, das
+
+/// German: der, die or das. Each scene word comes with its article (der Tisch) and its gender; the rules
+/// are rough, so the lesson says so: learn every noun with its article.
+object DerDieDasLab {
+    /// "der Tisch" -> "Tisch"
+    fun bare(item: SceneItem): String = item.w.replace(Regex("^(der|die|das)\\s"), "")
+
+    fun words(scene: SceneUnit): List<SceneItem> =
+        scene.items.filter { it.g != null && it.g != Gender.P && it.plural != true }
+
+    /// Three words of gender `g` that pass `keep`, or any three of that gender.
+    fun examples(scene: SceneUnit, g: Gender, keep: (SceneItem) -> Boolean = { true }): List<String> {
+        val all = words(scene).filter { it.g == g }
+        val fit = all.filter(keep)
+        return fit.ifEmpty { all }.take(3).map { it.w }
+    }
+
+    /// Why the word takes its article.
+    fun why(item: SceneItem): Localized {
+        val w = bare(item)
+        if (item.g == Gender.F && w.endsWith("e")) return TL("Most words that end in -e are die.")
+        if (item.g == Gender.N && w.endsWith("chen")) return TL("Words that end in -chen are always das.")
+        return TL("Learn it with its article: {w}.") { mapOf("w" to item.w) }
+    }
+
+    fun questions(scene: SceneUnit, art: Map<String, String>?): List<Question> {
+        val fallback = mapOf("m" to "der", "f" to "die", "n" to "das")
+        val options = listOf("m", "f", "n").map { art?.get(it) ?: fallback.getValue(it) }
+        return words(scene).shuffled().take(10).map { item ->
+            val g = item.g ?: Gender.M
+            ChoiceQuestion(
+                t = TL("{w} means {tr}. Which article goes in front?") { mapOf("w" to bare(item), "tr" to item.t(it)) },
+                options = options, a = listOf(Gender.M, Gender.F, Gender.N).indexOf(g).coerceAtLeast(0),
+                s = "___ ${bare(item)}", pic = Pic.SceneWord(scene.id, item.w), why = why(item),
+            )
+        }
+    }
+}
+
+@Composable
+fun DerDieDasLab(scene: SceneUnit, practice: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        RuleCard(1, T("der: men, boys and many other words"), T("der Vater, der Sohn. Days, months and seasons are der too."),
+            DerDieDasLab.examples(scene, Gender.M), gender = "m", scene = scene)
+        RuleCard(2, T("die: women, girls and most words that end in -e"), T("die Mutter, die Tochter, die Tasche."),
+            DerDieDasLab.examples(scene, Gender.F) { DerDieDasLab.bare(it).endsWith("e") }, gender = "f", scene = scene)
+        RuleCard(3, T("das: little things with -chen, and many other words"), T("das Mädchen, das Brötchen. In the plural every word takes die."),
+            DerDieDasLab.examples(scene, Gender.N), gender = "n", scene = scene)
+        LabBox(T("Every word in the picture, by gender"),
+            T("Blue for der, orange for die, green for das. Tap to hear each one, and learn the article with the word."),
+            T("Sort them: 10 words"), practice) {
+            PictureWordGrid(DerDieDasLab.words(scene)) { item -> PictureWord(scene.img, item, item.w, item.g?.rawValue) }
         }
     }
 }

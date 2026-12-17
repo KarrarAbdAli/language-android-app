@@ -237,6 +237,8 @@ data class ExamLabelled(
     val text: String,
     /// A picture option: the letter goes with the picture.
     val img: String? = null,
+    /// The source printed under a lettered text (Quelle: ...).
+    val src: String? = null,
 )
 
 /// One numbered question: a choice from its own `opts` or the group's `options` (`a` is the right
@@ -271,17 +273,23 @@ data class ExamItem(
     val say: String? = null,
     /// Word groups to put in order (TOEFL Build a Sentence); `accept` holds the right sentence.
     val chunks: List<String>? = null,
+    /// A row of boxes to tick, as many as fit (ÖSD): `a` lists the right ones with commas, or is
+    /// empty when no box is right.
+    val tick: Boolean? = null,
+    /// The item counts this many times a written answer (ÖSD Zertifikat B2: a row of boxes is 2).
+    val weight: Int? = null,
 ) {
     /// What the paper prints before the item.
     val number: String get() = label ?: n.toString()
 
-    /// How many points-shares the item is worth: one, or one per answer to pick.
-    val slots: Int get() = pick ?: 1
+    /// How many points-shares the item is worth: one, one per answer to pick, or its weight.
+    val slots: Int get() = pick ?: weight ?: 1
 
     /// Whether an answer is right: the letter, or a typed answer the key accepts (case, spaces and a
     /// final full stop do not count). A number written in groups (07946 552 318) counts as one word
     /// and matches with or without its spaces; with a `limit`, a longer answer is wrong, as in the test.
     fun isRight(answer: String?, limit: Int? = null): Boolean {
+        if (tick == true) return tickShare(answer, null) == 1.0
         if (answer == null) return false
         if (pick != null) return hits(answer) == slots
         if (tooLong(answer, limit)) return false
@@ -298,10 +306,25 @@ data class ExamItem(
         return picks(answer).map(::norm).toSet().intersect(key).size
     }
 
+    /// A row of boxes: every box right scores in full, one wrong box (ticked or left empty) half, more
+    /// wrong boxes nothing, and so do an empty row and a row with every box ticked; a row where the key
+    /// ticks no box is right left empty. `options` is how many boxes the row has.
+    fun tickShare(answer: String?, options: Int?): Double {
+        val got = picks(answer).map(::norm).toSet()
+        val want = picks(a).map(::norm).toSet()
+        val all = options ?: opts?.size ?: 0
+        if (got.isEmpty() && want.isEmpty()) return 1.0
+        if (got.isEmpty() || (all > 0 && got.size >= all && want.size < all)) return 0.0
+        val wrong = (got - want).size + (want - got).size
+        return when (wrong) { 0 -> 1.0; 1 -> 0.5; else -> 0.0 }
+    }
+
     /// What an answer scores, in slots: a model answer scores the learner's own rating of it
-    /// (2 right, 1 half right, 0 not right), halved; an empty one scores nothing.
-    fun score(answer: String?, rating: Int?, limit: Int? = null): Double {
-        if (model == null) return hits(answer, limit).toDouble()
+    /// (2 right, 1 half right, 0 not right), halved; an empty one scores nothing. `options` is the
+    /// number of shared options, for a row of boxes.
+    fun score(answer: String?, rating: Int?, limit: Int? = null, options: Int? = null): Double {
+        if (tick == true) return tickShare(answer, options) * (weight ?: 1)
+        if (model == null) return if (pick == null) (if (isRight(answer, limit)) slots.toDouble() else 0.0) else hits(answer, limit).toDouble()
         if (answer == null || answer.isBlank()) return 0.0
         return (rating ?: 0) / 2.0
     }
@@ -346,6 +369,9 @@ data class ExamWritingItem(
     val model: String,
     val checklist: List<Localized>,
     val words: WordRange? = null,
+    /// A chart or picture the task asks the learner to describe (TestDaF: two charts).
+    val img: String? = null,
+    val alt: Localized? = null,
 )
 
 @Serializable
@@ -404,6 +430,10 @@ data class ExamGridCell(
     val shade: Boolean? = null,
     /// The item whose answer goes in this cell.
     val gap: Int? = null,
+    /// Printed after the gap (ca. ___ %).
+    val after: String? = null,
+    /// The paper's worked example, written in the cell's box (240 € corrected to 250 €).
+    val example: String? = null,
 )
 
 /// `<course>/lexicon.json`: the meaning of every word in the reading texts (tap to translate).

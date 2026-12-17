@@ -322,7 +322,7 @@ fun OfficialExams(level: Level) {
     val b = bank ?: return
     val official = b.official ?: return
     val links = official.links
-    if (!links.isNullOrEmpty()) {
+    if (!links.isNullOrEmpty() && b.official(level).isEmpty()) {
         // a course whose official tests we only link to (IELTS, TOEFL): one card per free page
         val mine = links.filter { it.levels?.contains(level) ?: true }
         if (mine.isEmpty()) return
@@ -338,6 +338,9 @@ fun OfficialExams(level: Level) {
         return
     }
     val list = b.official(level)
+    // several exam makers (German): one group per maker, adults first
+    val makers = list.mapNotNull { it.source?.publisher }.distinct()
+    val onSites = (links ?: emptyList()).filter { it.levels?.contains(level) ?: true }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         OfficialHeader(official, level)
         if (official.rights != ExamBank.Rights.Approved) {
@@ -347,7 +350,8 @@ fun OfficialExams(level: Level) {
             ) {
                 Icon(symbol("exclamationmark.shield"), null, tint = Theme.ink, modifier = Modifier.size(18.dp))
                 Text(
-                    T("For review only: the Commission has not yet given permission to show its papers here. Do not publish them until it does."),
+                    if (makers.size > 1) T("For review only: the exam makers have not yet given permission to show their tests here. Do not publish them until they do.")
+                    else T("For review only: the Commission has not yet given permission to show its papers here. Do not publish them until it does."),
                     style = Type.footnote, fontWeight = FontWeight.SemiBold, color = Theme.ink,
                 )
             }
@@ -355,12 +359,25 @@ fun OfficialExams(level: Level) {
         if (list.isEmpty()) {
             EmptyNote(T("The Commission has published no {level} papers. Official papers start at A2.", mapOf("level" to level.rawValue)))
         }
-        val adults = list.filter { it.youth != true }
-        val young = list.filter { it.youth == true }
-        CardGrid(minimum = 320.dp, spacing = 12.dp, count = adults.size) { OfficialExamCard(adults[it]) }
-        if (young.isNotEmpty()) {
-            Text(T("For children and young people"), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Theme.ink, modifier = Modifier.padding(top = 8.dp))
-            CardGrid(minimum = 320.dp, spacing = 12.dp, count = young.size) { OfficialExamCard(young[it]) }
+        if (makers.size > 1) {
+            for (maker in makers) {
+                val xs = list.filter { it.source?.publisher == maker }.sortedBy { if (it.youth == true) 1 else 0 }
+                Text(maker, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Theme.ink, modifier = Modifier.padding(top = 8.dp))
+                CardGrid(minimum = 320.dp, spacing = 12.dp, count = xs.size) { OfficialExamCard(xs[it]) }
+            }
+        } else {
+            val adults = list.filter { it.youth != true }
+            val young = list.filter { it.youth == true }
+            CardGrid(minimum = 320.dp, spacing = 12.dp, count = adults.size) { OfficialExamCard(adults[it]) }
+            if (young.isNotEmpty()) {
+                Text(T("For children and young people"), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Theme.ink, modifier = Modifier.padding(top = 8.dp))
+                CardGrid(minimum = 320.dp, spacing = 12.dp, count = young.size) { OfficialExamCard(young[it]) }
+            }
+        }
+        // the maker's tests on screen (Goethe): links, after the papers
+        if (onSites.isNotEmpty()) {
+            Text(T("On the official sites"), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Theme.ink, modifier = Modifier.padding(top = 8.dp))
+            CardGrid(minimum = 320.dp, spacing = 12.dp, count = onSites.size) { OfficialLinkCard(onSites[it], level) }
         }
     }
 }

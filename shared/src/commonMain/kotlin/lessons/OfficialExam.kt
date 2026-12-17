@@ -37,6 +37,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
@@ -228,14 +229,17 @@ fun ExamGroupView(
         group.img?.let { FitImage(it, 440.dp, 340.dp, radius = 14.dp, label = group.alt?.invoke(store.lang) ?: T("The picture printed with the task.")) }
         group.example?.let { Text(it, style = Type.callout, fontStyle = FontStyle.Italic, color = Theme.inkSoft) }
         group.texts?.forEach { t ->
-            Text(
-                buildAnnotatedString {
-                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(t.k + (t.title?.let { ". $it" } ?: ".")) }
-                    append(" ")
-                    append(t.text)
-                },
-                fontSize = 17.sp, color = Theme.ink, modifier = Modifier.fillMaxWidth().card(padding = 14.dp, radius = 16.dp),
-            )
+            Column(Modifier.fillMaxWidth().card(padding = 14.dp, radius = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(t.k + (t.title?.let { ". $it" } ?: ".")) }
+                        append(" ")
+                        append(t.text)
+                    },
+                    fontSize = 17.sp, color = Theme.ink,
+                )
+                t.src?.let { Text(it, style = Type.caption, color = Theme.inkSoft) }
+            }
         }
         // the word box is printed above the text
         group.bank?.let { bank ->
@@ -277,7 +281,8 @@ fun ExamGroupView(
                     Box(Modifier.align(Alignment.TopStart).padding(6.dp)) { LetterBadge(o.k) }
                 }
             }
-        } else if (pool.any { it.text.length > 3 }) {
+        } else if (pool.any { it.text.length > 3 && it.text != it.k }) {
+            // "Ja" and "Nein" need no key printed above
             Column(Modifier.fillMaxWidth().card(padding = 12.dp, radius = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (o in pool) {
                     Text(
@@ -315,7 +320,7 @@ fun ExamGroupView(
                 ExamItemRow(
                     item, pool,
                     bank = if (group.forms == true || item.model != null) null else group.bank,
-                    answer = if (example) item.a ?: item.accept?.firstOrNull() else answers["$key.${item.n}"],
+                    answer = if (example) item.a ?: item.accept?.firstOrNull() ?: item.model else answers["$key.${item.n}"],
                     enabled = !example,
                 ) { new ->
                     if (new == null) answers.remove("$key.${item.n}") else answers["$key.${item.n}"] = new
@@ -397,6 +402,13 @@ fun ExamGridTable(grid: ExamGrid, answer: (Int) -> String?) {
     val label = T("The table printed with the task")
     fun content(c: ExamGridCell): AnnotatedString = buildAnnotatedString {
         append(c.text ?: "")
+        // the paper's worked example, written in the cell's box
+        c.example?.let { ex ->
+            if (!c.text.isNullOrEmpty()) append(" ")
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline, color = inkSoft)) { append(ex) }
+            c.after?.let { append(" $it") }
+            return@buildAnnotatedString
+        }
         val n = c.gap ?: return@buildAnnotatedString
         if (!c.text.isNullOrEmpty()) append(" ")
         withStyle(SpanStyle(fontSize = 10.sp, fontWeight = FontWeight.Black, baselineShift = BaselineShift(0.4f), color = inkSoft)) { append("$n") }
@@ -406,8 +418,12 @@ fun ExamGridTable(grid: ExamGrid, answer: (Int) -> String?) {
         } else {
             withStyle(SpanStyle(color = inkSoft)) { append(" …") }
         }
+        // printed after the gap (ca. ___ %)
+        c.after?.let { append(" $it") }
     }
-    val rows = listOf(grid.cols.map { AnnotatedString(it) to (true to false) }) +
+    // a list printed as a table with no column heads (a shop's categories) has no head row
+    val head = if (grid.cols.any { it.isNotEmpty() }) listOf(grid.cols.map { AnnotatedString(it) to (true to false) }) else emptyList()
+    val rows = head +
         grid.rows.map { row -> row.mapIndexed { j, c -> content(c) to ((j == 0) to (c.shade == true)) } }
     val columns = rows.maxOf { it.size }
     val hair = Theme.hair
@@ -467,21 +483,23 @@ fun ExamItemRow(
     setAnswer: (String?) -> Unit,
 ) {
     val shape = RoundedCornerShape(18.dp)
+    /// Several answers: a number to pick, or a row of boxes to tick.
+    val many = item.pick != null || item.tick == true
+
     /// Whether option k is chosen; an item that asks for several answers keeps them as "1, 4".
-    fun isOn(k: String): Boolean = if (item.pick == null) answer == k else k in ExamItem.picks(answer)
+    fun isOn(k: String): Boolean = if (!many) answer == k else k in ExamItem.picks(answer)
 
     /// Choose option k. With several to pick, a tap toggles it, and when they are all chosen the
-    /// oldest one gives way.
+    /// oldest one gives way; a row of boxes takes any number.
     fun choose(k: String) {
         if (!enabled) return
-        val pick = item.pick
-        if (pick == null) {
+        if (!many) {
             setAnswer(k)
             return
         }
         val cur = ExamItem.picks(answer).toMutableList()
         if (k in cur) cur.remove(k) else cur.add(k)
-        while (cur.size > pick) cur.removeAt(0)
+        item.pick?.let { pick -> while (cur.size > pick) cur.removeAt(0) }
         setAnswer(if (cur.isEmpty()) null else cur.joinToString(", "))
     }
 
@@ -501,20 +519,33 @@ fun ExamItemRow(
             }
         }
         item.text?.let {
-            Text(
-                GapText.underlined(it), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Theme.ink,
-                modifier = Modifier.fillMaxWidth().background(Theme.ink.copy(alpha = 0.05f), RoundedCornerShape(12.dp)).padding(10.dp),
-            )
+            if ("\n" in it) {
+                // a text of several paragraphs printed above the item (a second letter) reads as the task's texts do
+                Column(
+                    Modifier.fillMaxWidth().background(Theme.paper, RoundedCornerShape(12.dp)).border(1.dp, Theme.hair, RoundedCornerShape(12.dp)).padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    for (para in it.split("\n\n")) Text(GapText.underlined(para), fontSize = 17.sp, color = Theme.ink)
+                }
+            } else {
+                Text(
+                    GapText.underlined(it), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Theme.ink,
+                    modifier = Modifier.fillMaxWidth().background(Theme.ink.copy(alpha = 0.05f), RoundedCornerShape(12.dp)).padding(10.dp),
+                )
+            }
         }
         item.src?.let { Text(it, style = Type.caption, color = Theme.inkSoft) }
         item.img?.let { FitImage(it, 280.dp, 220.dp, label = T("Picture {k}", mapOf("k" to item.number))) }
         item.q?.let { Text(GapText.underlined(it), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Theme.ink) }
         item.pick?.let { Text(T("Choose {n}.", mapOf("n" to it)), style = Type.footnote, fontWeight = FontWeight.Bold, color = Theme.inkSoft) }
+        if (item.pick == null && item.tick == true) {
+            Text(T("Tick every answer that fits."), style = Type.footnote, fontWeight = FontWeight.Bold, color = Theme.inkSoft)
+        }
         val opts = item.opts
         val label = T("Answer {num}", mapOf("num" to item.number))
         when {
             // an example the recording answers itself ("A – PRZYKŁAD"): nothing to choose
-            item.example == true && item.a == null && item.accept == null -> {}
+            item.example == true && item.a == null && item.accept == null && item.model == null -> {}
             bank != null && opts == null -> {
                 var open by remember { mutableStateOf(false) }
                 val fieldShape = RoundedCornerShape(12.dp)
@@ -555,7 +586,7 @@ fun ExamItemRow(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     for (o in opts) {
                         val on = isOn(o.k)
-                        val pic = T("Picture {k}", mapOf("k" to o.k))
+                        val pic = if (o.text.isEmpty()) T("Picture {k}", mapOf("k" to o.k)) else "${o.k}: ${o.text}"
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -571,11 +602,16 @@ fun ExamItemRow(
                                     FitImage(it, 96.dp, 96.dp, radius = 0.dp)
                                 }
                             }
+                            // the words printed under a picture on the paper (Dreißig Euro.)
+                            if (o.text.isNotEmpty() && o.text != o.k) {
+                                Text(o.text, style = Type.footnote, color = Theme.ink, textAlign = TextAlign.Center, modifier = Modifier.width(104.dp))
+                            }
                         }
                     }
                 }
             }
-            opts != null && opts.any { it.text.length > 3 } -> {
+            // a short word with its own letter (A: an, B: für) is shown in full too: only bare letters stay compact
+            opts != null && opts.any { it.text.length > 3 || (it.text.isNotEmpty() && it.text != it.k) } -> {
                 for (o in opts) {
                     val on = isOn(o.k)
                     Row(
@@ -585,7 +621,7 @@ fun ExamItemRow(
                             .tappable(enabled = enabled) { choose(o.k) }.semantics { selected = on }
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                     ) {
-                        Icon(symbol(if (on) "largecircle.fill.circle" else "circle"), null, tint = if (on) Theme.accent else Theme.inkSoft, modifier = Modifier.size(22.dp))
+                        Icon(symbol(if (many) (if (on) "checkmark.square.fill" else "square") else if (on) "largecircle.fill.circle" else "circle"), null, tint = if (on) Theme.accent else Theme.inkSoft, modifier = Modifier.size(22.dp))
                         // word choices print no letters; lettered ones read "a) uczeń"
                         Text(
                             if (o.k == o.text) AnnotatedString(o.text) else buildAnnotatedString {
@@ -647,11 +683,20 @@ fun OfficialFiles(source: ExamBank.Source) {
             Icon(symbol(if (open) "chevron.up" else "chevron.down"), null, tint = Theme.inkSoft, modifier = Modifier.size(14.dp))
         }
         if (open) {
-            Text(T("The original paper and recording on certyfikatpolski.pl, the State Commission's site."), style = Type.footnote, color = Theme.inkSoft)
+            Text(
+                if ("certyfikatpolski" in source.paper) T("The original paper and recording on certyfikatpolski.pl, the State Commission's site.")
+                else T("The original paper and recording on the site of {who}.", mapOf("who" to source.publisher)),
+                style = Type.footnote, color = Theme.inkSoft,
+            )
             file(T("Paper (PDF)"), "doc.text", source.paper)
-            source.audio?.let { file(T("Recording (MP3)"), "waveform", it) }
-            source.transcript?.let { if (it != source.key) file(T("Transcript (PDF)"), "text.quote", it) }
-            source.key?.let { file(T("Transcript and key (PDF)"), "checkmark.circle", it) }
+            // a recording's link names what it opens: an MP3, a zip of tracks or a video
+            source.audio?.let {
+                val ext = it.substringBefore('?').substringAfterLast('.').lowercase()
+                file(when (ext) { "zip" -> T("Recordings (ZIP)"); "mp4" -> T("Recording (video)"); else -> T("Recording (MP3)") }, "waveform", it)
+            }
+            val apart = source.transcript != null && source.transcript != source.key
+            source.transcript?.let { if (apart) file(T("Transcript (PDF)"), "text.quote", it) }
+            source.key?.let { file(if (apart) T("Answer key (PDF)") else T("Transcript and key (PDF)"), "checkmark.circle", it) }
         }
     }
 }
