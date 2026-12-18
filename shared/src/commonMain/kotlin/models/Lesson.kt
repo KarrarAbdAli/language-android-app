@@ -91,13 +91,45 @@ data class ReadingLesson(
     val blocks: List<ReadingBlock>,
     /// The voice (cast role) of each writer of a chat message or comment, by the block's `from`.
     val cast: Map<String, String>? = null,
+    /// A newspaper page (some C2 readings): the text is laid out as an article in this paper.
+    val paper: Paper? = null,
     override val questions: List<Question>,
     val words: List<Gloss>,
 ) : Lesson
 
+/// The newspaper a reading is printed in: a real article (public domain, with where it comes from) or one
+/// written for the course in our own paper.
+@Serializable
+data class Paper(
+    val name: String,
+    val motto: String? = null,
+    val place: String? = null,
+    /// As the paper prints it, in the course language: "Dienstag, 2. August 1927".
+    val date: String,
+    val issue: String? = null,
+    val price: String? = null,
+    /// The paper's section: Glosse, Essay, Wissenschaft, Reportage ...
+    val section: String,
+    val author: String? = null,
+    val real: Boolean,
+    val year: Int? = null,
+    val source: PaperSource? = null,
+    /// How the text was shortened or changed, for a real article.
+    val note: Localized? = null,
+    /// The main picture's caption, in the course language.
+    val caption: String? = null,
+    /// The picture was painted for Langjoy; the article was not printed with it.
+    val ours: Boolean? = null,
+)
+
+@Serializable
+data class PaperSource(val name: String, val url: String, val license: String)
+
 @Serializable
 data class ReadingBlock(
-    /// h heading, p paragraph, item list item, sign, msg chat message, addr address.
+    /// h heading, p paragraph, item list item, sign, msg chat message, addr address; on a newspaper page
+    /// also sub (the line under the headline), lead (the first, bold paragraph), quote and fig (a picture
+    /// with its caption as the text).
     val k: String,
     val text: String,
     val t: Localized? = null,

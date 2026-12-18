@@ -23,6 +23,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.TextStyle
@@ -344,7 +349,9 @@ fun ReadingScreen(lesson: ReadingLesson) {
                             player.tap(block, token.start, token.text)
                             marked = if (token.hasLetters) WordMark(block, token.start, token.text) else null
                         }
-                        Text(lesson.caption(store.lang), style = Type.footnote, fontStyle = FontStyle.Italic, color = Theme.inkSoft)
+                        if (lesson.paper == null) {
+                            Text(lesson.caption(store.lang), style = Type.footnote, fontStyle = FontStyle.Italic, color = Theme.inkSoft)
+                        }
                         Box(Modifier.padding(top = 6.dp)) {
                             PrimaryButton(T("Answer the questions")) { step = LessonStep.Questions; player.stop() }
                         }
@@ -401,10 +408,21 @@ fun ReadingBlocks(
 ) {
     val store = LocalCourseStore.current
 
+    val paper = lesson.paper
+
     @Composable
     fun words(block: ReadingBlock, index: Int) {
         val here = player.touched && player.index == index
-        val style = when (block.k) {
+        val serif = FontFamily.Serif
+        val style = if (paper != null) when (block.k) {
+            "h" -> if (index == 0) TextStyle(fontSize = 27.sp, fontWeight = FontWeight.Bold, fontFamily = serif, lineHeight = 31.sp)
+            else TextStyle(fontSize = 19.sp, fontWeight = FontWeight.Bold, fontFamily = serif)
+            "sub" -> TextStyle(fontSize = 17.sp, fontStyle = FontStyle.Italic, fontFamily = serif)
+            "lead" -> TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = serif)
+            "quote" -> TextStyle(fontSize = 20.sp, fontStyle = FontStyle.Italic, fontFamily = serif)
+            "fig" -> TextStyle(fontSize = 14.sp, fontStyle = FontStyle.Italic, fontFamily = serif)
+            else -> TextStyle(fontSize = 18.sp, fontFamily = serif)
+        } else when (block.k) {
             "h" -> TextStyle(fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
             "sign" -> TextStyle(fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
             "addr" -> TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Medium, fontFamily = FontFamily.Monospace)
@@ -412,6 +430,7 @@ fun ReadingBlocks(
         }
         ReadAlongText(
             Speaker.spoken(block.text), style = style,
+            color = if (paper == null) Theme.ink else if (block.k == "sub" || block.k == "fig") Press.soft else Press.ink,
             marked = if (marked?.block == index) marked.start else null,
             cursor = if (here) player.offset else null, span = if (here) player.word else null,
             speaking = player.isPlaying, tone = tone,
@@ -475,6 +494,10 @@ fun ReadingBlocks(
             }
         }
     }
+    if (paper != null) {
+        Newspaper(paper, lesson.blocks, requesters, translations) { block, i -> words(block, i) }
+        return
+    }
     when (lesson.format) {
         "chat", "signs" -> content()
         "note", "postcard", "poem" -> Box(
@@ -482,5 +505,139 @@ fun ReadingBlocks(
                 .background(Theme.tintSun, RoundedCornerShape(6.dp)).padding(18.dp),
         ) { content() }
         else -> Box(Modifier.fillMaxWidth().card(padding = 18.dp)) { content() }
+    }
+}
+
+/// Newspaper colours: cream paper, a yellowed sheet for a real old article, black ink and a red for the section.
+private object Press {
+    val sheet: Color @Composable @ReadOnlyComposable get() = Theme.pick("#FBF8F1", "#24211C")
+    val old: Color @Composable @ReadOnlyComposable get() = Theme.pick("#F3E8CF", "#2A2419")
+    val ink: Color @Composable @ReadOnlyComposable get() = Theme.pick("#1C1A17", "#ECE4D2")
+    val soft: Color @Composable @ReadOnlyComposable get() = Theme.pick("#5B544A", "#BCB09A")
+    val hair: Color @Composable @ReadOnlyComposable get() = Theme.pick("#D8D0BF", "#4A4335")
+    val red: Color @Composable @ReadOnlyComposable get() = Theme.pick("#A3271B", "#FF8F78")
+}
+
+/// Two thin rules, as under a newspaper's masthead.
+@Composable
+private fun DoubleRule() {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Press.ink))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Press.ink))
+    }
+}
+
+/// A newspaper page: the masthead and date line, the section and a stamp (a real article, or one written
+/// for the course), the headline and the line under it, the byline, then the article, and at the foot where
+/// the text comes from. The main picture stays pinned above; its caption follows the byline.
+@Composable
+private fun Newspaper(
+    paper: Paper,
+    blocks: List<ReadingBlock>,
+    requesters: List<ViewAnchor>,
+    translations: Boolean,
+    words: @Composable (ReadingBlock, Int) -> Unit,
+) {
+    val store = LocalCourseStore.current
+    val uri = LocalUriHandler.current
+    var head = -1
+    blocks.forEachIndexed { i, b -> if ((i == 0 && b.k == "h") || (i == head + 1 && b.k == "sub")) head = i }
+    val shape = RoundedCornerShape(6.dp)
+    val serif = FontFamily.Serif
+
+    @Composable
+    fun byline() {
+        paper.author?.let { Text(it.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.8.sp, color = Press.soft) }
+        paper.caption?.let {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Top) {
+                Icon(symbol("photo"), null, tint = Press.soft, modifier = Modifier.padding(top = 2.dp).size(14.dp))
+                Text(it, fontSize = 13.sp, fontStyle = FontStyle.Italic, fontFamily = serif, color = Press.soft)
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Press.hair))
+    }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxWidth().shadow(10.dp, shape, spotColor = Color.Black.copy(alpha = 0.12f))
+            .background(if (paper.real) Press.old else Press.sheet, shape).border(1.dp, Press.hair, shape).padding(18.dp),
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+            Text(paper.name, fontSize = 32.sp, fontWeight = FontWeight.Bold, fontFamily = serif, color = Press.ink, maxLines = 1, textAlign = TextAlign.Center)
+            paper.motto?.let { Text(it, fontSize = 12.sp, fontStyle = FontStyle.Italic, fontFamily = serif, color = Press.soft, textAlign = TextAlign.Center) }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Press.ink))
+            Text(
+                listOfNotNull(paper.place, paper.date, paper.issue, paper.price).joinToString("  ·  ").uppercase(),
+                fontSize = 10.5.sp, fontWeight = FontWeight.Medium, fontFamily = serif, letterSpacing = 0.6.sp, color = Press.soft, textAlign = TextAlign.Center,
+            )
+            DoubleRule()
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f)) {
+                Column(Modifier.width(IntrinsicSize.Max)) {
+                    Text(paper.section.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = serif, letterSpacing = 1.6.sp, color = Press.red)
+                    Box(Modifier.padding(top = 2.dp).fillMaxWidth().height(2.dp).background(Press.red))
+                }
+            }
+            if (paper.real) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.rotate(-2f).border(2.dp, Press.red, RoundedCornerShape(4.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Text(T("Real article").uppercase(), fontSize = 10.5.sp, fontWeight = FontWeight.Black, color = Press.red)
+                    paper.year?.let { Text(it.toString(), fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Press.red) }
+                }
+            } else {
+                Text(
+                    T("Written for Langjoy").uppercase(), fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Press.soft,
+                    modifier = Modifier.border(1.5.dp, Press.soft, RoundedCornerShape(4.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+        }
+        blocks.forEachIndexed { i, block ->
+            val meaning = if (translations) block.t?.invoke(store.lang) else null
+            Column(
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = (requesters.getOrNull(i)?.let { Modifier.viewAnchor(it) } ?: Modifier).padding(top = if (block.k == "h" && i > 0) 6.dp else 0.dp),
+            ) {
+                when (block.k) {
+                    "quote" -> {
+                        Box(Modifier.fillMaxWidth().height(2.dp).background(Press.ink))
+                        Box(Modifier.padding(vertical = 4.dp)) { words(block, i) }
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(Press.ink))
+                    }
+                    "fig" -> {
+                        block.pic?.let { pic ->
+                            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(3.dp)).border(1.dp, Press.hair, RoundedCornerShape(3.dp))) {
+                                PaintingView(pic.img, pic.focus, Modifier.matchParentSize())
+                            }
+                        }
+                        words(block, i)
+                    }
+                    else -> words(block, i)
+                }
+                meaning?.let { Text(it, style = Type.footnote, color = Press.soft) }
+            }
+            if (i == head) byline()
+        }
+        if (head < 0) byline()
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Box(Modifier.padding(bottom = 3.dp)) { DoubleRule() }
+            val foot = Type.footnote
+            if (paper.real) {
+                Text(T("First printed in {paper}, {date}. Public domain: free for everyone to use.", mapOf("paper" to paper.name, "date" to paper.date)), style = foot, color = Press.soft)
+                paper.note?.let { Text(it(store.lang), style = foot, color = Press.soft) }
+                paper.source?.let { src ->
+                    Text(
+                        T("Read the original") + ": " + src.name, style = foot, fontWeight = FontWeight.Bold, color = Press.red,
+                        textDecoration = TextDecoration.Underline,
+                        modifier = Modifier.tappable(label = T("Read the original") + ": " + src.name) { runCatching { uri.openUri(src.url) } },
+                    )
+                }
+            } else {
+                Text(T("Written for this course in the style of a newspaper. The people and places in it are made up."), style = foot, color = Press.soft)
+            }
+            if (paper.ours == true) Text(T("Painted for Langjoy; not in the original."), style = foot, color = Press.soft)
+        }
     }
 }
