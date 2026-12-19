@@ -14,11 +14,19 @@ data class TextRange(val location: Int, val length: Int) {
 }
 
 /// The sentences of a text, as UTF-16 ranges. A sentence ends after . ! ? and a space, but not after a
-/// short form such as godz. or ul. The website splits the same way (learn.js sentences(),
-/// tools/content/speech.py), and records a text sentence by sentence, so each one finds its recording.
+/// short form (godz., ul., Dr., z. B.), nor after a number with a full stop that goes on (am 3. Mai,
+/// im 2. Stock). The website splits the same way (learn.js sentences(), tools/content/speech.py), and
+/// records a text sentence by sentence, so each one finds its recording.
 object Sentences {
-    private val sentence = Regex("""\S[\s\S]*?(?:[.!?]+(?=\s|$)|$)""")
-    private val shortForm = Regex("""(?:^|\s)(?:godz|ul|np|tel|nr|św)\.$""", RegexOption.IGNORE_CASE)
+    // Java's \s is only the ASCII spaces; the website's, Python's and Swift's take every Unicode space
+    // (a text set out with em spaces must split the same way everywhere)
+    private const val SP = """[\s\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]"""
+    private const val NOT_SP = """[^\s\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]"""
+    private val sentence = Regex("""$NOT_SP[\s\S]*?(?:[.!?]+(?=$SP|$)|$)""")
+    private val shortForm = Regex("""(?:^|$SP)(?:godz|ul|np|tel|nr|św|dr|prof|st|str|zi|whg|kü|blk|sof|ca|bzw|hr|fr|mr|mrs|ms|vs|z\.$SP?b|d\.$SP?h|u\.$SP?a)\.$""", RegexOption.IGNORE_CASE)
+    private val letter = Regex("""(?:^|$SP)(?:[zdu]|(?:Dr|Prof|Hr|Fr)\.$SP[A-ZÄÖÜ])\.$""")
+    private val ordinal = Regex("""(?:^|$SP|\()\d{1,2}\.$""")
+    private val goesOn = Regex("""^(?:[a-zäöüß0-9]|(?:Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember|Stock|Klasse|Etage|Mal|Platz|Jahrhundert|Jahrhunderts|OG|Obergeschoss|Woche|Lektion|Kapitel)(?![a-zäöüß]))""")
 
     fun split(text: String): List<TextRange> {
         val out = mutableListOf<TextRange>()
@@ -26,7 +34,9 @@ object Sentences {
             val r = trimmed(TextRange(m.range.first, m.range.last + 1 - m.range.first), text)
             if (r.length <= 0) continue
             val last = out.lastOrNull()
-            if (last != null && shortForm.containsMatchIn(text.substring(last.location, last.end))) {
+            val prev = if (last != null) text.substring(last.location, last.end) else ""
+            if (last != null && (shortForm.containsMatchIn(prev) || letter.containsMatchIn(prev) ||
+                    (ordinal.containsMatchIn(prev) && goesOn.containsMatchIn(text.substring(r.location, r.end))))) {
                 out[out.size - 1] = TextRange(last.location, r.end - last.location)
             } else {
                 out.add(r)
