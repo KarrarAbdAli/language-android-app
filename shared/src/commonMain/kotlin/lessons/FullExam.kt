@@ -117,6 +117,11 @@ fun ScriptPlayer(
     var job by remember(key) { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
     val locked = listen.once && key in listen.started && !playing
+    // a recording that holds its own repeat (A2 Key, every text twice) says so, not "once"
+    val twice = remember(lines) {
+        val says = lines.filter { it.say != null && it.rubric != true }.map { "${it.who ?: ""}: ${it.say}" }
+        says.size > 1 && (says.size - says.toSet().size) * 2 >= says.size
+    }
 
     fun play() {
         listen.started = listen.started + key
@@ -171,7 +176,7 @@ fun ScriptPlayer(
             }
         }
         if (note && listen.once && key !in listen.started) {
-            Text(T("xm.onceNote"), style = Type.footnote, color = Theme.inkSoft)
+            Text(T(if (twice) "xm.twiceNote" else "xm.onceNote"), style = Type.footnote, color = Theme.inkSoft)
         }
     }
 }

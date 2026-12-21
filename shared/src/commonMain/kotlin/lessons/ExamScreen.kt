@@ -332,14 +332,18 @@ fun ExamBody(exam: Exam) {
 private fun Overview(exam: Exam, once: Boolean, setOnce: (Boolean) -> Unit, start: () -> Unit) {
     val store = LocalCourseStore.current
     val progress = LocalProgressStore.current
-    if (exam.scale != null) {
+    // a full-length test on the real scale, or a mock with the real paper's tasks (groups): same parts, questions, timing
+    val fullLength = exam.scale != null || exam.parts.any { it.groups != null }
+    if (fullLength) {
         Text(T("xm.kicker").uppercase(), style = Type.caption, fontWeight = FontWeight.Black, color = Theme.inkSoft)
     }
     Text(exam.title(store.lang), style = display(28.sp), color = Theme.ink, modifier = Modifier.semantics { heading() })
-    if (exam.scale != null) {
+    if (fullLength) {
         // the whole test's minutes, to the nearest five
         val all = (exam.parts.sumOf { it.minutes } / 5.0).roundToInt() * 5
         Text(T("xm.full", all), style = Type.subheadline, color = Theme.ink)
+    }
+    if (exam.scale != null) {
         Text(T("xm.scoreNote"), style = Type.subheadline, color = Theme.inkSoft)
     }
     if (exam.official) {

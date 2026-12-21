@@ -49,6 +49,8 @@ data class ExamLine(
     val who: String? = null,
     val say: String? = null,
     val wait: Int? = null,
+    /// The exam's own instructions, read by the narrator as on the real recording (played like any line).
+    val rubric: Boolean? = null,
 )
 
 /// Two-stage adaptive part (TOEFL): with at least `at` of the first stage right, the upper groups follow.
