@@ -94,11 +94,13 @@ class ProgressStore(course: String = "pl") {
         save()
     }
 
-    /// `band` and `scale`: a full practice test also keeps its best score on the test's own scale.
+    /// `band` and `scale`: a full practice test also keeps its best score on the test's own scale. A
+    /// SIELE-style test (scale "siele") keeps its share of the points only, as the website does: never a band.
     fun examScore(id: String, score: Double, band: Double? = null, scale: String? = null) {
         val exam = progress.exams[id] ?: ExamProgress(best = 0.0)
         var next = exam.copy(best = maxOf(exam.best, score), last = score, t = now())
-        if (band != null) next = next.copy(band = maxOf(exam.band ?: 0.0, band), scale = scale)
+        if (scale == "siele") next = next.copy(band = null, scale = null)
+        else if (band != null) next = next.copy(band = maxOf(exam.band ?: 0.0, band), scale = scale)
         progress = progress.copy(exams = progress.exams + (id to next))
         practised()
         save()
@@ -125,9 +127,11 @@ class ProgressStore(course: String = "pl") {
     fun lessonDone(id: String): Boolean = progress.lessons[id]?.done == true
     fun stars(id: String): Int = progress.lessons[id]?.best ?: 0
     fun examBest(id: String): Double? = progress.exams[id]?.best
-    /// A full practice test's best score on its scale, and the scale.
+    /// A full practice test's best score on its scale, and the scale. A SIELE-style test has none: its
+    /// best is a share, from `examBest`.
     fun examBand(id: String): Pair<Double, String>? {
         val e = progress.exams[id] ?: return null
+        if (e.scale == "siele") return null
         return e.band?.let { it to (e.scale ?: "ielts") }
     }
     /// Scene words of these units answered wrong last time: the daily review asks them first.

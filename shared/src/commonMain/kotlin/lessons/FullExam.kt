@@ -361,7 +361,7 @@ fun RateUnitView(
                 }
             }
             for (m in group.models ?: emptyList()) {
-                Disclosure(T("xm.modelAt", mapOf("n" to ExamBands.text(m.score)))) {
+                Disclosure(T("xm.modelAt", mapOf("n" to exam.scoreText(m.score)))) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Paragraphs(m.text.replace("\n\n", "\n").replace("\n", "\n\n"))
                         m.notes?.let { Text(it(store.lang), style = Type.footnote, color = Theme.inkSoft) }
@@ -408,7 +408,7 @@ fun RateUnitView(
                                 .background(if (on) Theme.ink else Theme.ink.copy(alpha = 0.07f), RoundedCornerShape(8.dp)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(ExamBands.text(level.at), style = badge(14.sp), color = if (on) Theme.card else Theme.ink)
+                            Text(exam.scoreText(level.at), style = badge(14.sp), color = if (on) Theme.card else Theme.ink)
                         }
                         Text(level.text(store.lang), style = Type.subheadline, color = Theme.ink, modifier = Modifier.weight(1f))
                     }

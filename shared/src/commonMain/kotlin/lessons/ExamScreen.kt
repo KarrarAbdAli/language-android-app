@@ -72,8 +72,8 @@ fun ExamScreen(entry: ExamEntry) {
 
 private data class OwnAnswer(val key: String, val label: String, val item: ExamItem)
 
-/// One part's score on a full test's scale, with how it was reached.
-private data class PartScore(val part: Int, val score: Double, val note: String)
+/// One part's score on a full test's scale, with how it was reached; on a SIELE-style test also its level.
+private data class PartScore(val part: Int, val score: Double, val note: String, val level: String? = null)
 
 /// Points as printed: 5, or 2.5 with one decimal.
 private fun points(x: Double): String {
@@ -200,32 +200,57 @@ fun ExamBody(exam: Exam) {
         return criteria.withIndex().sumOf { (k, c) -> ratings[u.id]?.get(k) ?: c.lowest } / criteria.size
     }
 
+    /// A SIELE-style unit's share of the top rating, 0 to 1: the mean of its criteria; one left unrated
+    /// counts at its lowest level.
+    fun unitShare(u: RateUnit): Double {
+        val criteria = exam.parts[u.part].criteria ?: emptyList()
+        if (criteria.isEmpty()) return 0.0
+        return criteria.withIndex().sumOf { (k, c) -> (ratings[u.id]?.get(k) ?: c.lowest) / c.top } / criteria.size
+    }
+
     /// Each part's score on the test's scale: marked answers through the part's table, rated tasks by
     /// the learner's ratings (weighted, so IELTS Task 2 counts twice), to the nearest half band.
-    val partScores: List<PartScore> = if (exam.scale == null) emptyList() else exam.parts.indices.mapNotNull { i ->
+    /// SIELE-style: 0 to 250 a part, the marked answers as their share of the part's points (right ÷ 38
+    /// × 250) and the rated tasks as their share of the top rating, rounded down, with the part's level
+    /// from its own table.
+    val partScores: List<PartScore> = if (exam.knownScale == null) emptyList() else exam.parts.indices.mapNotNull { i ->
         val p = exam.parts[i]
         val bits = mutableListOf<Pair<Double, Double>>()
         var note = ""
         val (r, all) = marks(p.live(taken[i]), i)
         if (all > 0) {
-            val table = p.route?.let { if (taken[i] == "upper") it.upper else it.lower } ?: p.bands
-            bits.add((table?.let { ExamBands.lookup(it, r) } ?: (1 + (exam.top - 1) * r / all)) to 1.0)
+            if (exam.siele) bits.add(r / all to 1.0)
+            else {
+                val table = p.route?.let { if (taken[i] == "upper") it.upper else it.lower } ?: p.bands
+                bits.add((table?.let { ExamBands.lookup(it, r) } ?: (1 + (exam.top - 1) * r / all)) to 1.0)
+            }
             note = T("{right} of {total}", mapOf("right" to points(r), "total" to points(all)))
         }
-        for (u in units) if (u.part == i) bits.add(unitScore(u) to (u.group?.weight ?: 1.0))
+        for (u in units) if (u.part == i) bits.add((if (exam.siele) unitShare(u) else unitScore(u)) to (u.group?.weight ?: 1.0))
         if (bits.isEmpty()) null
         else {
-            val score = ExamBands.half(bits.sumOf { it.first * it.second } / bits.sumOf { it.second })
             if (all == 0.0) note = T("xm.yourRating") else if (bits.size > 1) note += " + " + T("xm.yourRating")
-            PartScore(i, score, note)
+            if (exam.siele) {
+                val score = ExamBands.siele(bits)
+                PartScore(i, score.toDouble(), note, p.level(score)?.rawValue ?: T("below A1"))
+            } else {
+                val score = ExamBands.half(bits.sumOf { it.first * it.second } / bits.sumOf { it.second })
+                PartScore(i, score, note)
+            }
         }
     }
-    /// The overall score: the parts' mean, to the nearest half.
-    val band: Double? = if (partScores.isEmpty()) null else ExamBands.half(partScores.sumOf { it.score } / partScores.size)
+    /// The overall score: the parts' mean, to the nearest half. A SIELE-style test has none.
+    val band: Double? = if (exam.siele || partScores.isEmpty()) null else ExamBands.half(partScores.sumOf { it.score } / partScores.size)
+    /// A SIELE-style test's total: the parts' scores added up and the most they can be, 250 a part (1,000
+    /// for all four), with no level of its own.
+    val sieleTotal: Pair<Int, Int>? =
+        if (!exam.siele || partScores.isEmpty()) null else partScores.sumOf { it.score.toInt() } to 250 * partScores.size
 
-    /// Keeps the result: a full test's score on its scale, the others' share right.
+    /// Keeps the result: a full test's score on its scale, the others' share right. A SIELE-style test
+    /// keeps its share of the points, as the website does, never a band.
     fun save() {
-        if (exam.scale != null && band != null) progress.examScore(exam.id, band / exam.top, band, exam.scale)
+        if (sieleTotal != null) progress.examScore(exam.id, sieleTotal.first.toDouble() / sieleTotal.second, scale = "siele")
+        else if (exam.knownScale != null && band != null) progress.examScore(exam.id, band / exam.top, band, exam.scale)
         else if (!unmarked) progress.examScore(exam.id, share)
     }
 
@@ -319,7 +344,7 @@ fun ExamBody(exam: Exam) {
                             save()
                         }
                     }
-                    else -> ExamResult(exam, answers, letters, right, total, unmarked, share, taken, partScores, band) { part = -1 }
+                    else -> ExamResult(exam, answers, letters, right, total, unmarked, share, taken, partScores, band, sieleTotal) { part = -1 }
                 }
             }
         }
@@ -333,7 +358,7 @@ private fun Overview(exam: Exam, once: Boolean, setOnce: (Boolean) -> Unit, star
     val store = LocalCourseStore.current
     val progress = LocalProgressStore.current
     // a full-length test on the real scale, or a mock with the real paper's tasks (groups): same parts, questions, timing
-    val fullLength = exam.scale != null || exam.parts.any { it.groups != null }
+    val fullLength = exam.knownScale != null || exam.parts.any { it.groups != null }
     if (fullLength) {
         Text(T("xm.kicker").uppercase(), style = Type.caption, fontWeight = FontWeight.Black, color = Theme.inkSoft)
     }
@@ -343,7 +368,7 @@ private fun Overview(exam: Exam, once: Boolean, setOnce: (Boolean) -> Unit, star
         val all = (exam.parts.sumOf { it.minutes } / 5.0).roundToInt() * 5
         Text(T("xm.full", all), style = Type.subheadline, color = Theme.ink)
     }
-    if (exam.scale != null) {
+    if (exam.knownScale != null) {
         Text(T("xm.scoreNote"), style = Type.subheadline, color = Theme.inkSoft)
     }
     if (exam.official) {
@@ -540,12 +565,41 @@ private fun ExamResult(
     taken: Map<Int, String>,
     partScores: List<PartScore>,
     band: Double?,
+    /// A SIELE-style test: the parts' points and the most they can be.
+    sieleTotal: Pair<Int, Int>?,
     again: () -> Unit,
 ) {
     val store = LocalCourseStore.current
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
-    val scale = exam.scale
-    if (scale != null && band != null) {
+    val scale = exam.knownScale
+    if (sieleTotal != null) {
+        // SIELE-style: each part's score and level; the total has no level of its own
+        Column(Modifier.fillMaxWidth().card(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                T("{n} of {max} points", mapOf("n" to sieleTotal.first, "max" to sieleTotal.second)),
+                style = display(30.sp), color = Theme.ink, modifier = Modifier.semantics { heading() },
+            )
+            Text(
+                T("Each part has its own score out of 250 and its own CEFR level, as on a SIELE certificate. The total has no level of its own."),
+                style = Type.subheadline, color = Theme.inkSoft,
+            )
+            for (row in partScores) {
+                Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(exam.parts[row.part].name(store.lang), style = Type.headline, color = Theme.ink)
+                        Text(row.note, style = Type.footnote, color = Theme.inkSoft, modifier = Modifier.weight(1f))
+                        Text("${row.score.toInt()} · ${row.level ?: ""}", style = badge(17.sp), color = Theme.ink)
+                    }
+                    val f = row.score / 250
+                    ProgressBar(f, tone = if (f >= 0.6) Theme.good else Theme.accent, height = 8.dp)
+                }
+            }
+            Text(
+                T("This is an estimate, not an official score. Reading and listening count your right answers out of 250, as SIELE does; writing and speaking come from your own rating."),
+                style = Type.footnote, color = Theme.inkSoft,
+            )
+        }
+    } else if (scale != null && band != null) {
         Column(Modifier.fillMaxWidth().card(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
                 T(if (scale == "toefl") "xm.toeflScore" else "xm.band", mapOf("n" to ExamBands.text(band))),

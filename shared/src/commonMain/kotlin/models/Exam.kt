@@ -22,14 +22,23 @@ data class Exam(
     val source: ExamBank.Source? = null,
     val answers: ExamBank.Answers? = null,
     val rights: ExamBank.Rights? = null,
-    /// A full IELTS-style or TOEFL-style test: scores on that test's scale ("ielts" 1 to 9, "toefl" 1 to 6).
+    /// A full practice test scored on the real test's scale: "ielts" (bands 1 to 9), "toefl" (1 to 6) or
+    /// "siele" (each part 0 to 250 with its own CEFR level; the total has none).
     val scale: String? = null,
     /// The voices of the recordings, by the `who` of each script line.
     val cast: Map<String, ExamVoice>? = null,
 ) {
     val official: Boolean get() = kind == ExamBank.Kind.Sample || kind == ExamBank.Kind.Past
-    /// The top score of the test's scale.
+    /// The top score of an IELTS-style or TOEFL-style test's scale.
     val top: Double get() = if (scale == "toefl") 6.0 else 9.0
+    /// The scale when the app knows how to score it; a test on another scale is shown as a mock without
+    /// one, each part with its right answers (docs/api.md, Versions).
+    val knownScale: String? get() = scale?.takeIf { it in listOf("ielts", "toefl", "siele") }
+    /// A SIELE-style test: each part scores 0 to 250 and has its own level, from its `cefr` table.
+    val siele: Boolean get() = scale == "siele"
+
+    /// A score as this test writes it: a band "7.0" or "6.5"; on a SIELE-style test "5" or "4.5".
+    fun scoreText(x: Double): String = if (siele) ExamBands.plain(x) else ExamBands.text(x)
 }
 
 /// A speaker of an exam's recordings: accent and sex pick a device voice.
@@ -70,6 +79,8 @@ data class ExamCriterion(
     val levels: List<ExamLevel>,
 ) {
     val lowest: Double get() = levels.minOfOrNull { it.at } ?: 0.0
+    /// The top rating, at least 1: a SIELE-style rated task counts its share of it.
+    val top: Double get() = maxOf(1.0, levels.maxOfOrNull { it.at } ?: 1.0)
 }
 
 @Serializable
@@ -102,6 +113,17 @@ object ExamBands {
     fun text(x: Double): String {
         val tenths = (x * 10).roundToInt()
         return "${tenths / 10}.${tenths % 10}"
+    }
+
+    /// 5 is "5", 4.5 is "4.5": a SIELE-style score or rating, as the website writes it.
+    fun plain(x: Double): String = if (x == kotlin.math.floor(x)) x.toLong().toString() else x.toString()
+
+    /// A SIELE-style part's score, 0 to 250: its marked answers and rated tasks as shares (0 to 1) with
+    /// their weights, rounded down as on the website.
+    fun siele(bits: List<Pair<Double, Double>>): Int {
+        val weight = bits.sumOf { it.second }
+        if (weight <= 0) return 0
+        return kotlin.math.floor(250 * bits.sumOf { it.first * it.second } / weight + 1e-9).toInt()
     }
 
     /// About where a score sits on the CEFR: IELTS from its published guide, TOEFL from its 1 to 6 scale.
@@ -150,7 +172,12 @@ data class ExamPart(
     val criteria: List<ExamCriterion>? = null,
     /// Speaking: the cast key whose voice reads each card's question.
     val examiner: String? = null,
+    /// A SIELE-style test: the part's score (0 to 250) to its CEFR level, SIELE's own table, highest first.
+    val cefr: List<ExamCefrRow>? = null,
 ) {
+    /// A SIELE-style part's level for its score: the first row of `cefr` the score reaches; null is below A1.
+    fun level(score: Int): Level? = cefr?.firstOrNull { score.toDouble() >= it.at }?.level
+
     /// The groups that count, once the second stage is known: those with no stage, the first, and
     /// the stage taken.
     fun live(taken: String?): List<ExamGroup> =
@@ -162,6 +189,13 @@ data class ExamPart(
         return (groups ?: emptyList()).filter { it.stage == (taken ?: "router") }
     }
 }
+
+/// A row of a SIELE-style part's level table: from `at` points (0 to 250), this level.
+@Serializable
+data class ExamCefrRow(
+    val at: Double,
+    val level: Level,
+)
 
 /// One official task (Zadanie): its instruction as printed, its text or texts, and its numbered items.
 @Serializable

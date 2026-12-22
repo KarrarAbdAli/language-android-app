@@ -52,7 +52,8 @@ data class ExamProgress(
     val best: Double,
     val last: Double? = null,
     val t: Long? = null,
-    /// A full practice test: the best score on its scale (IELTS band 1 to 9, TOEFL 1 to 6).
+    /// A full practice test: the best score on its scale (IELTS band 1 to 9, TOEFL 1 to 6). A SIELE-style
+    /// test keeps none: its `best` is the share of its points, as on the website.
     val band: Double? = null,
     /// ielts or toefl
     val scale: String? = null,

@@ -3,7 +3,11 @@ package com.karrarabdali.languages.data
 import com.karrarabdali.languages.models.*
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpHeaders
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.serialization.DeserializationStrategy
 
 /// Reads the course files (docs/api.md in the website repo). All course data comes through here,
@@ -33,7 +37,7 @@ class API(private val client: HttpClient = Web.client) {
     val manifestURL: String get() = Server.api + "manifest.json"
 
     private suspend fun <T> file(strategy: DeserializationStrategy<T>, path: String): T {
-        val response = client.get(Server.api + path)
+        val response = load(Server.api + path)
         if (response.status.value != 200) throw APIError.Status(response.status.value, path)
         val text = response.bodyAsText()
         return try {
@@ -41,6 +45,21 @@ class API(private val client: HttpClient = Web.client) {
         } catch (e: Exception) {
             throw APIError.Shape(path, e)
         }
+    }
+
+    /// Asks the server whether the file has changed (it answers "not modified" when it has not), so a new
+    /// lesson shows at once. With no connection, the copy read before is used.
+    private suspend fun load(url: String): HttpResponse = try {
+        client.get(url) { header(HttpHeaders.CacheControl, "max-age=0") }
+    } catch (e: Exception) {
+        if (e is CancellationException) throw e
+        val saved = try {
+            client.get(url) { header(HttpHeaders.CacheControl, "only-if-cached, max-stale=31536000") }
+        } catch (_: Exception) {
+            null
+        }
+        if (saved?.status?.value != 200) throw e
+        saved
     }
 }
 
