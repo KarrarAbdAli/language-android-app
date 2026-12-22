@@ -305,6 +305,7 @@ fun <Option> SegmentBar(
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .height(IntrinsicSize.Min)
             .clip(RoundedCornerShape(13.dp))
             .background(Theme.ink.copy(alpha = 0.07f))
             .padding(3.dp)
@@ -317,6 +318,7 @@ fun <Option> SegmentBar(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 36.dp)
+                    .fillMaxHeight()
                     .then(if (on) Modifier.shadow(1.dp, RoundedCornerShape(10.dp)).background(Theme.card, RoundedCornerShape(10.dp)) else Modifier)
                     .clip(RoundedCornerShape(10.dp))
                     .clickable(role = Role.Tab) { onSelect(option) }

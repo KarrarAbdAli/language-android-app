@@ -21,6 +21,8 @@ object Interface {
         /// The course's name, for `{lang}` ("Polish") and `{langIn}` ("in Polish").
         val courseName: Localized = Localized(emptyMap()),
         val courseNameIn: Localized = Localized(emptyMap()),
+        /// The course's code: a text may have its own wording for one course ("ls.subs.pl@es": "Spanish").
+        val course: String = "",
     )
 
     /// One value, so a screen that shows text redraws when the language or the course changes.
@@ -40,12 +42,12 @@ object Interface {
             }
             if (key != text && keys[text].let { it == null || key < it }) keys[text] = key
         }
-        texts = Texts(lang, english, if (lang == "en") emptyMap() else local, keys, texts.courseName, texts.courseNameIn)
+        texts = Texts(lang, english, if (lang == "en") emptyMap() else local, keys, texts.courseName, texts.courseNameIn, texts.course)
     }
 
-    fun course(name: Localized, nameIn: Localized) {
+    fun course(code: String, name: Localized, nameIn: Localized) {
         val t = texts
-        texts = Texts(t.lang, t.english, t.local, t.shortKeys, name, nameIn)
+        texts = Texts(t.lang, t.english, t.local, t.shortKeys, name, nameIn, code)
     }
 
     /// The text for `key` in the base language (or in English), or the key itself, with its slots filled.
@@ -53,11 +55,13 @@ object Interface {
         val t = texts
         val short = t.shortKeys[key]
         val lang = if (english) "en" else t.lang
-        val local = if (english) null else (t.local[key] ?: short?.let { t.local[it] })
-        var out = when {
-            local != null -> local.text(n ?: 0, lang)
-            else -> (t.english[key] ?: short?.let { t.english[it] })?.text(n ?: 0, "en") ?: key
+        // the course's own wording first ("Spanish"), then the general one ("Polish"), like the website
+        val own = listOfNotNull(key, short).map { "$it@${t.course}" }
+        fun find(keys: List<String>): String? {
+            val local = if (english) null else keys.firstNotNullOfOrNull { t.local[it] }
+            return local?.text(n ?: 0, lang) ?: keys.firstNotNullOfOrNull { t.english[it] }?.text(n ?: 0, "en")
         }
+        var out = find(own) ?: find(listOfNotNull(key, short)) ?: key
         if ('{' !in out) return out
         val all = mutableMapOf("lang" to t.courseName(lang), "langIn" to t.courseNameIn(lang))
         if (n != null) all["n"] = n.toString()

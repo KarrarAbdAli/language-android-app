@@ -9,7 +9,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -21,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -70,10 +73,11 @@ fun TextModePicker(mode: TextMode, onChange: (TextMode) -> Unit) {
     SegmentBar(T("Text"), TextMode.entries, mode, onChange) { it.label }
 }
 
-/// Numbered buttons for the parts of a story (1 2 3 4). The part on show is filled.
+/// Numbered buttons for the parts of a story (1 2 3 4). The part on show is filled. A long story's
+/// row scrolls sideways and keeps the part on show in view.
 @Composable
 fun PartPicker(count: Int, current: Int, select: (Int) -> Unit) {
-    EvenRow(count, spacing = 8.dp, maxCell = 52.dp) { i ->
+    EvenRow(count, spacing = 8.dp, maxCell = 52.dp, minCell = 40.dp, current = current) { i ->
         val on = i == current
         val shape = RoundedCornerShape(12.dp)
         val label = T("Part {n} of {total}", mapOf("total" to count), n = i + 1)
@@ -92,12 +96,24 @@ fun PartPicker(count: Int, current: Int, select: (Int) -> Unit) {
     }
 }
 
-/// Equal cells in one row, each `maxCell` wide, or narrower when that many would not fit.
+/// Equal cells in one row, each `maxCell` wide, or narrower when that many would not fit. When they
+/// would be narrower than `minCell`, the row scrolls instead, with `current` in the middle.
 @Composable
-fun EvenRow(count: Int, spacing: Dp = 8.dp, maxCell: Dp = 52.dp, cell: @Composable (Int) -> Unit) {
+fun EvenRow(
+    count: Int, spacing: Dp = 8.dp, maxCell: Dp = 52.dp, minCell: Dp = 40.dp, current: Int = 0,
+    cell: @Composable (Int) -> Unit,
+) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val w = if (count == 0) 0.dp else minOf(maxCell, (maxWidth - spacing * (count - 1)) / count).coerceAtLeast(0.dp)
-        Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
+        val even = if (count == 0) 0.dp else minOf(maxCell, (maxWidth - spacing * (count - 1)) / count)
+        val scrolls = even < minCell
+        val w = if (scrolls) 46.dp else even
+        val scroll = rememberScrollState()
+        val middle = with(LocalDensity.current) { ((w + spacing) * current - (maxWidth - w) / 2).roundToPx() }
+        LaunchedEffect(current, scrolls, middle) { if (scrolls) scroll.animateScrollTo(middle.coerceAtLeast(0)) }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(spacing),
+            modifier = if (scrolls) Modifier.horizontalScroll(scroll) else Modifier,
+        ) {
             for (i in 0 until count) Box(Modifier.width(w)) { cell(i) }
         }
     }

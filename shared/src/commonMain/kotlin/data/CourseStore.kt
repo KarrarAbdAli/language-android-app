@@ -186,7 +186,7 @@ class CourseStore {
         }
         if (lang != this.lang) return
         Interface.use(english = en ?: emptyMap(), local = here ?: emptyMap(), lang = lang)
-        course?.let { Interface.course(it.name, it.nameIn) }
+        course?.let { Interface.course(it.code, it.name, it.nameIn) }
     }
 
     /// The full address of a picture or recording named in a course file (`assets/...`).
