@@ -95,7 +95,39 @@ data class ReadingLesson(
     val paper: Paper? = null,
     override val questions: List<Question>,
     val words: List<Gloss>,
-) : Lesson
+) : Lesson {
+    /// The scenes of a text with story pictures (wide paintings on its paragraphs, messages, adverts or
+    /// signs); null for any other text.
+    fun scenes(): ReadingScenes? = ReadingScenes.of(this)
+}
+
+/// A text with story pictures shows them like a listening story: one big scene on top that changes with the
+/// text, never pictures inside the text (the website does the same, readView in learn.js).
+class ReadingScenes private constructor(
+    /// The pictures in order. The lines before the first story picture show the lesson's own picture.
+    val frames: List<PaintedPic>,
+    /// The scene of each block: its own picture; a heading takes the next block's; anything else keeps the
+    /// scene before it.
+    val ofBlock: List<Int>,
+) {
+    fun firstBlock(scene: Int): Int = ofBlock.indexOf(scene).coerceAtLeast(0)
+
+    companion object {
+        fun of(lesson: ReadingLesson): ReadingScenes? {
+            val blocks = lesson.blocks
+            val first = blocks.indexOfFirst { it.story != null }
+            if (lesson.paper != null || first < 0) return null
+            val frames = mutableListOf<PaintedPic>()
+            if (first > 0) frames += PaintedPic(lesson.img)
+            val ofBlock = blocks.mapIndexed { i, block ->
+                block.story?.let { frames += it }
+                val heads = block.story == null && block.k == "h" && i > first && blocks.getOrNull(i + 1)?.story != null
+                if (heads) frames.size else frames.size - 1
+            }
+            return ReadingScenes(frames, ofBlock)
+        }
+    }
+}
 
 /// The newspaper a reading is printed in: a real article (public domain, with where it comes from) or one
 /// written for the course in our own paper.
@@ -140,7 +172,10 @@ data class ReadingBlock(
     val time: String? = null,
     val price: String? = null,
     val pic: PaintedPic? = null,
-)
+) {
+    /// A story's wide painting, shown in the scene on top; any other picture stays small beside the line.
+    val story: PaintedPic? get() = pic?.takeIf { it.img.startsWith("assets/lessons/") }
+}
 
 // MARK: Speaking
 

@@ -77,7 +77,7 @@ fun PartPicker(count: Int, current: Int, select: (Int) -> Unit) {
         val on = i == current
         val shape = RoundedCornerShape(12.dp)
         val label = T("Part {n} of {total}", mapOf("total" to count), n = i + 1)
-        PressScale(onClick = { select(i) }, label = label, modifier = Modifier.semantics { selected = on }) {
+        PressScale(onClick = { select(i) }, label = label, modifier = Modifier.semantics { selected = on }, shape = shape) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier

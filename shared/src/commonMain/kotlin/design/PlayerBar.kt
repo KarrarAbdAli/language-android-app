@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -121,6 +122,7 @@ fun PressScale(
     label: String,
     modifier: Modifier = Modifier,
     value: String? = null,
+    shape: Shape = CircleShape,
     content: @Composable () -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
@@ -128,7 +130,7 @@ fun PressScale(
     Box(
         modifier
             .scale(if (pressed) 0.9f else 1f)
-            .clip(CircleShape)
+            .clip(shape)
             .clickable(source, null, role = Role.Button, onClick = onClick)
             .clearAndSetSemantics {
                 contentDescription = label

@@ -22,6 +22,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.draw.shadow
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.text.style.TextDecoration
@@ -34,6 +38,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.karrarabdali.languages.data.LocalCourseStore
@@ -48,6 +53,8 @@ import com.karrarabdali.languages.screens.LessonLink
 import com.karrarabdali.languages.screens.ScreenBar
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
 /// Loads a lesson and shows it with the screen for its kind.
 @Composable
@@ -308,6 +315,18 @@ fun ReadingScreen(lesson: ReadingLesson) {
     val quiz = remember(lesson.id) { QuizModel(lesson.questions) }
     val player = remember(lesson.id) { ReadAlong() }
     val blocks = remember(lesson.id) { lesson.blocks.map { ViewAnchor() } }
+    // A text with story pictures: the scene shown on top, and what makes it follow the scrolling.
+    val scenes = remember(lesson.id) { lesson.scenes() }
+    var scene by remember(lesson.id) { mutableIntStateOf(0) }
+    val follower = remember(lesson.id) { SceneFollower() }
+    val scope = rememberCoroutineScope()
+
+    // Shows the scene a block belongs to. While `hold` lasts, scrolling does not change it.
+    fun showScene(block: Int, hold: Long = 600) {
+        val k = scenes?.ofBlock?.getOrNull(block) ?: return
+        follower.hold(hold)
+        scene = k
+    }
 
     LaunchedEffect(lesson.id) {
         player.load(lesson.blocks.map { b -> ReadAlong.Track(Speaker.spoken(b.text), role = b.from?.let { lesson.cast?.get(it) }, pause = 0.45) }, store.voice)
@@ -315,8 +334,8 @@ fun ReadingScreen(lesson: ReadingLesson) {
     }
     // The part being read comes out from under the player.
     LaunchedEffect(player) {
-        launch { snapshotFlow { player.index }.drop(1).collect { if (player.isPlaying) blocks.getOrNull(it)?.reveal() } }
-        launch { snapshotFlow { player.isPlaying }.drop(1).collect { if (it) blocks.getOrNull(player.index)?.reveal() } }
+        launch { snapshotFlow { player.index }.drop(1).collect { if (player.isPlaying) { showScene(it); blocks.getOrNull(it)?.reveal() } } }
+        launch { snapshotFlow { player.isPlaying }.drop(1).collect { if (it) { showScene(player.index); blocks.getOrNull(player.index)?.reveal() } } }
     }
     DisposableEffect(player) { onDispose { player.stop() } }
 
@@ -326,10 +345,18 @@ fun ReadingScreen(lesson: ReadingLesson) {
 
     Column(Modifier.fillMaxSize()) {
         PinnedPictureLayout(
-            maxShare = 0.3f,
+            maxShare = if (scenes == null) 0.3f else 0.36f,
             scrollKey = step,
             modifier = Modifier.weight(1f),
-            picture = { PaintingView(lesson.img, modifier = Modifier.fillMaxSize()) },
+            picture = {
+                if (scenes != null && step == LessonStep.Text) {
+                    Crossfade(scene, animationSpec = tween(450)) { k ->
+                        scenes.frames.getOrNull(k)?.let { PaintingView(it.img, it.focus, Modifier.fillMaxSize()) }
+                    }
+                } else {
+                    PaintingView(lesson.img, modifier = Modifier.fillMaxSize())
+                }
+            },
             bar = {
                 StepBar(listOf(LessonStep.Text, LessonStep.Questions, LessonStep.Words), step, { step = it; player.stop() },
                     label = { it.title }, done = { it == LessonStep.Questions && progress.lessonDone(lesson.id) })
@@ -340,13 +367,36 @@ fun ReadingScreen(lesson: ReadingLesson) {
                     LessonStep.Questions -> QuizView(quiz, tone = lesson.level.tone) { progress.finishLesson(lesson.id, it) }
                     LessonStep.Words -> GlossList(lesson.words)
                     else -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        if (scenes != null) {
+                            val scroller = LocalContentScroller.current
+                            LaunchedEffect(scroller, player) {
+                                if (scroller == null) return@LaunchedEffect
+                                snapshotFlow { scroller.scrolled }.drop(1).collect {
+                                    withFrameNanos { }
+                                    if (player.isPlaying) return@collect
+                                    follower.block(blocks, scroller)?.let { scene = scenes.ofBlock[it] }
+                                }
+                            }
+                            // a part button: show that scene and put the player at its first line
+                            if (scenes.frames.size > 1) PartPicker(scenes.frames.size, scene) { k ->
+                                val block = scenes.firstBlock(k)
+                                marked = null
+                                player.seek(block)
+                                showScene(block, hold = 1200)
+                                scope.launch { blocks.getOrNull(block)?.toTop() }
+                            }
+                        }
                         IntroNote(lesson.intro(store.lang))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(T("Tap a word to see what it means."), style = Type.footnote, color = Theme.inkSoft, modifier = Modifier.weight(1f))
                             TranslationToggle(translations) { translations = it }
                         }
-                        ReadingBlocks(lesson, translations, marked, player, lesson.level.tone, blocks) { block, token ->
+                        ReadingBlocks(
+                            lesson, translations, marked, player, lesson.level.tone, blocks,
+                            inScene = { scenes != null && scenes.ofBlock.getOrNull(it) == scene },
+                        ) { block, token ->
                             player.tap(block, token.start, token.text)
+                            showScene(block)
                             marked = if (token.hasLetters) WordMark(block, token.start, token.text) else null
                         }
                         if (lesson.paper == null) {
@@ -370,6 +420,28 @@ fun ReadingScreen(lesson: ReadingLesson) {
                 }
             }
         }
+    }
+}
+
+/// Picks the block that the scene on top follows while the learner scrolls. The line that picks it moves from
+/// the top of the free space (at the start of the text) to its bottom (at the end), so every part gets its turn.
+class SceneFollower {
+    private var until = TimeSource.Monotonic.markNow()
+
+    /// For this long a scroll is ours, or follows a tap: it does not change the scene.
+    fun hold(ms: Long) {
+        until = TimeSource.Monotonic.markNow() + ms.milliseconds
+    }
+
+    fun block(anchors: List<ViewAnchor>, scroller: ContentScroller): Int? {
+        if (until.hasNotPassedNow()) return null
+        val places = anchors.map { scroller.place(it) ?: return null }
+        if (places.isEmpty()) return null
+        val top = places.first().first
+        val free = scroller.height.toFloat()
+        val through = (-top / maxOf(1f, places.last().second - top - free)).coerceIn(0f, 1f)
+        val line = free * 0.05f + through * free * 0.9f
+        return places.indexOfLast { it.first <= line }.coerceAtLeast(0)
     }
 }
 
@@ -404,11 +476,22 @@ fun ReadingBlocks(
     player: ReadAlong,
     tone: Color,
     requesters: List<ViewAnchor> = emptyList(),
+    /// A text with story pictures: whether a block belongs to the scene on top.
+    inScene: (Int) -> Boolean = { false },
     tap: (Int, TextToken) -> Unit,
 ) {
     val store = LocalCourseStore.current
 
     val paper = lesson.paper
+
+    // A small square word or action picture beside its line (a sign and what it means).
+    @Composable
+    fun smallPic(block: ReadingBlock, side: Dp) {
+        val pic = block.pic
+        if (pic != null && block.story == null) {
+            Box(Modifier.size(side).clip(RoundedCornerShape(12.dp))) { PaintingView(pic.img, pic.focus, Modifier.matchParentSize()) }
+        }
+    }
 
     @Composable
     fun words(block: ReadingBlock, index: Int) {
@@ -455,26 +538,36 @@ fun ReadingBlocks(
                     val shape = bubbleShape(me)
                     Column(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.background(if (me) Theme.tintSky else Theme.card, shape).border(1.dp, Theme.hair, shape).padding(12.dp),
+                        modifier = Modifier.background(if (me) Theme.tintSky else Theme.card, shape)
+                            .border(if (inScene(index)) 2.5.dp else 1.dp, if (inScene(index)) Theme.sun else Theme.hair, shape).padding(12.dp),
                     ) {
                         words(block, index)
                         meaning?.let { Text(it, style = Type.footnote, color = Theme.inkSoft) }
                     }
                 }
             }
-            "sign" -> Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.fillMaxWidth().background(Theme.card, RoundedCornerShape(10.dp))
-                    .border(2.5.dp, Theme.ink.copy(alpha = 0.7f), RoundedCornerShape(10.dp)).padding(16.dp),
+            "sign" -> Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.fillMaxWidth()
+                    .then(if (inScene(index)) Modifier.border(3.dp, Theme.sun, RoundedCornerShape(13.dp)).padding(3.dp) else Modifier)
+                    .background(Theme.card, RoundedCornerShape(10.dp))
+                    .border(2.5.dp, Theme.ink.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                    .padding(if (block.pic != null && block.story == null) 10.dp else 16.dp),
             ) {
-                words(block, index)
-                meaning?.let { Text(it, style = Type.footnote, color = Theme.inkSoft) }
+                smallPic(block, 72.dp)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    words(block, index)
+                    meaning?.let { Text(it, style = Type.footnote, color = Theme.inkSoft) }
+                }
             }
             else -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
-                val pic = block.pic
-                if (pic != null) {
-                    Box(Modifier.size(64.dp).clip(RoundedCornerShape(12.dp))) { PaintingView(pic.img, pic.focus, Modifier.matchParentSize()) }
+                if (block.pic != null && block.story == null) {
+                    smallPic(block, 64.dp)
                 } else if (block.k == "item") {
                     Box(Modifier.padding(top = 9.dp).size(7.dp).background(Theme.accent, CircleShape))
                 }
@@ -487,10 +580,15 @@ fun ReadingBlocks(
         }
     }
 
+    val litColor = Theme.sun.copy(alpha = 0.16f)
     val content: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             lesson.blocks.forEachIndexed { i, block ->
-                Box(requesters.getOrNull(i)?.let { Modifier.viewAnchor(it) } ?: Modifier) { blockView(block, i) }
+                val lit = inScene(i) && block.k != "msg" && block.k != "sign"
+                Box(
+                    (requesters.getOrNull(i)?.let { Modifier.viewAnchor(it) } ?: Modifier)
+                        .then(if (lit) Modifier.litBehind(litColor) else Modifier),
+                ) { blockView(block, i) }
             }
         }
     }
@@ -506,6 +604,13 @@ fun ReadingBlocks(
         ) { content() }
         else -> Box(Modifier.fillMaxWidth().card(padding = 18.dp)) { content() }
     }
+}
+
+/// The light tint behind the blocks of the scene on top, a little wider than the text.
+private fun Modifier.litBehind(color: Color) = drawBehind {
+    val x = 8.dp.toPx()
+    val y = 4.dp.toPx()
+    drawRoundRect(color, Offset(-x, -y), Size(size.width + 2 * x, size.height + 2 * y), CornerRadius(8.dp.toPx()))
 }
 
 /// Newspaper colours: cream paper, a yellowed sheet for a real old article, black ink and a red for the section.

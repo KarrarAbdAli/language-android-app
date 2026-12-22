@@ -127,6 +127,17 @@ class ContentScroller(private val state: ScrollState) {
         return view.localPositionOf(target, Offset.Zero).y
     }
 
+    /// How far the content is scrolled, and how tall the visible area is.
+    val scrolled: Int get() = state.value
+    val height: Int get() = viewport?.size?.height ?: 0
+
+    /// Where an anchor is in the visible area: its top and its bottom.
+    fun place(anchor: ViewAnchor): Pair<Float, Float>? {
+        val target = anchor.coords ?: return null
+        val y = top(target) ?: return null
+        return y to y + target.size.height
+    }
+
     private suspend fun by(dy: Float) {
         if (dy != 0f) state.animateScrollTo((state.value + dy).roundToInt().coerceIn(0, state.maxValue))
     }

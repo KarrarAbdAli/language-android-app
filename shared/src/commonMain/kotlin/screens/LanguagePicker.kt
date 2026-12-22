@@ -104,7 +104,7 @@ fun LanguagePicker(first: Boolean = false, start: PickStep = PickStep.Learn, onC
                         when (step) {
                             PickStep.Learn -> T("lp.learnTitle")
                             PickStep.Speak -> T("lp.speakTitle")
-                            PickStep.Accent -> T("lp.accentTitle")
+                            PickStep.Accent -> if (course == "es") T("lp.accentTitle.es") else T("lp.accentTitle")
                         },
                         style = display(30.sp), color = Theme.ink,
                     )
@@ -112,7 +112,7 @@ fun LanguagePicker(first: Boolean = false, start: PickStep = PickStep.Learn, onC
                         when (step) {
                             PickStep.Learn -> T("lp.learnLede")
                             PickStep.Speak -> T("lp.speakLede")
-                            PickStep.Accent -> T("lp.accentLede")
+                            PickStep.Accent -> if (course == "es") T("lp.accentLede.es") else T("lp.accentLede")
                         },
                         style = Type.callout, color = Theme.inkSoft,
                     )
@@ -156,7 +156,7 @@ fun LanguagePicker(first: Boolean = false, start: PickStep = PickStep.Learn, onC
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     for (tag in list) {
                                         SecondaryButton(T("lp.hear", mapOf("accent" to accentName(tag))), Modifier.weight(1f), symbol = "play.fill") {
-                                            Speaker.say(SAMPLE, tag)
+                                            Speaker.say(SAMPLES[tag.take(2)] ?: "", tag)
                                         }
                                     }
                                 }
@@ -184,7 +184,10 @@ fun LanguagePicker(first: Boolean = false, start: PickStep = PickStep.Learn, onC
 }
 
 /// The same sentence in both accents, so the difference is the voice alone.
-private const val SAMPLE = "Hello! Would you like a glass of water? It is on the table."
+private val SAMPLES = mapOf(
+    "en" to "Hello! Would you like a glass of water? It is on the table.",
+    "es" to "¡Hola! ¿Quieres un vaso de agua? Está en la mesa.",
+)
 
 /// "en-GB" -> "gb", the flag of an accent.
 fun regionOf(tag: String): String? = tag.split("-").getOrNull(1)?.lowercase()
@@ -193,6 +196,8 @@ fun regionOf(tag: String): String? = tag.split("-").getOrNull(1)?.lowercase()
 fun accentName(tag: String): String = when (tag) {
     "en-GB" -> T("accent.en-GB")
     "en-US" -> T("accent.en-US")
+    "es-ES" -> T("accent.es-ES")
+    "es-419" -> T("accent.es-419")
     else -> tag
 }
 
@@ -200,6 +205,8 @@ fun accentName(tag: String): String = when (tag) {
 fun accentPlace(tag: String): String? = when (tag) {
     "en-GB" -> T("lp.where.en-GB")
     "en-US" -> T("lp.where.en-US")
+    "es-ES" -> T("lp.where.es-ES")
+    "es-419" -> T("lp.where.es-419")
     else -> null
 }
 
@@ -269,6 +276,7 @@ fun LanguageFlag(code: String?, native: String, size: Dp = 30.dp) {
 
 /// "pl" -> 🇵🇱, from the two regional indicator letters.
 fun flagEmoji(code: String?): String? {
+    if (code == "419") return "🌎" // Latin America: no one flag stands for it
     if (code == null || code.length != 2) return null
     val sb = StringBuilder()
     for (c in code.uppercase()) {

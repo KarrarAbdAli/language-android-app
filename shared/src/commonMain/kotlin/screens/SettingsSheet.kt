@@ -69,7 +69,7 @@ fun SettingsSheet(onClose: () -> Unit) {
         }
         val accents = store.course?.accents
         if (accents != null) {
-            FormSection(T("Sound") + " · " + T("Accent"), footer = T("accent.note")) {
+            FormSection(T("Sound") + " · " + T("Accent"), footer = if (store.code == "es") T("accent.note.es") else T("accent.note")) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.fillMaxWidth().padding(10.dp).background(Theme.ink.copy(alpha = 0.06f), RoundedCornerShape(12.dp)).padding(4.dp),

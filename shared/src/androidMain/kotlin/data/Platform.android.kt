@@ -184,12 +184,20 @@ actual object VoiceOut {
         tts?.stop()
     }
 
-    /// The best installed voice for the language: highest quality, on the device rather than online.
-    private fun bestVoice(engine: TextToSpeech, locale: Locale): Voice? =
-        runCatching { engine.voices }.getOrNull().orEmpty()
+    /// Latin American Spanish (es-419) is read by a Mexican, US or other Latin American Spanish voice
+    /// (learn.js NEAR).
+    private val near = mapOf("419" to listOf("MX", "US", "CO", "AR", "CL", "PE"))
+
+    /// The best installed voice for the language: of the accent's own country if there is one, then
+    /// highest quality, on the device rather than online.
+    private fun bestVoice(engine: TextToSpeech, locale: Locale): Voice? {
+        val all = runCatching { engine.voices }.getOrNull().orEmpty()
             .filter { it.locale.language == locale.language }
             .filter { TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features }
-            .maxByOrNull { it.quality * 10 - (if (it.isNetworkConnectionRequired) 5 else 0) + (if (it.locale.country == locale.country) 1 else 0) }
+        val own = (listOf(locale.country) + near[locale.country].orEmpty())
+            .firstNotNullOfOrNull { c -> all.filter { it.locale.country == c }.ifEmpty { null } }
+        return (own ?: all).maxByOrNull { it.quality * 10 - (if (it.isNetworkConnectionRequired) 5 else 0) }
+    }
 
     /// The k-th voice of exactly this language and country on the device (best first), going round
     /// when there are fewer; the best voice of the language when the country has none.
