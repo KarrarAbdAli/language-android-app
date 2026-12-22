@@ -239,6 +239,13 @@ fun ExamBody(exam: Exam) {
             }
         }
     }
+    /// A test with no scale of its own (the DELE mocks): each part the learner rated on the official
+    /// criteria, as its share of the top rating.
+    val ratedParts: List<Pair<Int, Double>> = if (exam.knownScale != null) emptyList() else exam.parts.indices.mapNotNull { i ->
+        val mine = units.filter { it.part == i }
+        val weight = mine.sumOf { it.group?.weight ?: 1.0 }
+        if (weight > 0) i to mine.sumOf { unitShare(it) * (it.group?.weight ?: 1.0) } / weight else null
+    }
     /// The overall score: the parts' mean, to the nearest half. A SIELE-style test has none.
     val band: Double? = if (exam.siele || partScores.isEmpty()) null else ExamBands.half(partScores.sumOf { it.score } / partScores.size)
     /// A SIELE-style test's total: the parts' scores added up and the most they can be, 250 a part (1,000
@@ -344,7 +351,7 @@ fun ExamBody(exam: Exam) {
                             save()
                         }
                     }
-                    else -> ExamResult(exam, answers, letters, right, total, unmarked, share, taken, partScores, band, sieleTotal) { part = -1 }
+                    else -> ExamResult(exam, answers, letters, right, total, unmarked, share, taken, partScores, ratedParts, band, sieleTotal) { part = -1 }
                 }
             }
         }
@@ -564,6 +571,8 @@ private fun ExamResult(
     share: Double,
     taken: Map<Int, String>,
     partScores: List<PartScore>,
+    /// Parts the learner rated in a test with no scale of its own, as a share of the top rating.
+    ratedParts: List<Pair<Int, Double>>,
     band: Double?,
     /// A SIELE-style test: the parts' points and the most they can be.
     sieleTotal: Pair<Int, Int>?,
@@ -646,6 +655,20 @@ private fun ExamResult(
                 else T("{n} of {total} answers right. Writing and speaking you check yourself with their lists.", mapOf("total" to total.toInt()), n = right.toInt()),
                 style = Type.footnote, textAlign = TextAlign.Center, color = Theme.inkSoft,
             )
+        }
+    }
+    if (ratedParts.isNotEmpty()) {
+        Column(Modifier.fillMaxWidth().card(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            for ((i, f) in ratedParts) {
+                Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(exam.parts[i].name(store.lang), style = Type.headline, color = Theme.ink)
+                        Text(T("xm.yourRating"), style = Type.footnote, color = Theme.inkSoft, modifier = Modifier.weight(1f))
+                        Text("${(f * 100).roundToInt()}%", style = badge(17.sp), color = Theme.ink)
+                    }
+                    ProgressBar(f, tone = if (f >= 0.6) Theme.good else Theme.accent, height = 8.dp)
+                }
+            }
         }
     }
     exam.parts.forEachIndexed { p, prt ->
