@@ -110,8 +110,6 @@ class ReadingScenes private constructor(
     /// scene before it.
     val ofBlock: List<Int>,
 ) {
-    fun firstBlock(scene: Int): Int = ofBlock.indexOf(scene).coerceAtLeast(0)
-
     companion object {
         fun of(lesson: ReadingLesson): ReadingScenes? {
             val blocks = lesson.blocks

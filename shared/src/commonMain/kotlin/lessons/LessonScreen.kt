@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -319,7 +321,6 @@ fun ReadingScreen(lesson: ReadingLesson) {
     val scenes = remember(lesson.id) { lesson.scenes() }
     var scene by remember(lesson.id) { mutableIntStateOf(0) }
     val follower = remember(lesson.id) { SceneFollower() }
-    val scope = rememberCoroutineScope()
 
     // Shows the scene a block belongs to. While `hold` lasts, scrolling does not change it.
     fun showScene(block: Int, hold: Long = 600) {
@@ -376,14 +377,6 @@ fun ReadingScreen(lesson: ReadingLesson) {
                                     if (player.isPlaying) return@collect
                                     follower.block(blocks, scroller)?.let { scene = scenes.ofBlock[it] }
                                 }
-                            }
-                            // a part button: show that scene and put the player at its first line
-                            if (scenes.frames.size > 1) PartPicker(scenes.frames.size, scene) { k ->
-                                val block = scenes.firstBlock(k)
-                                marked = null
-                                player.seek(block)
-                                showScene(block, hold = 1200)
-                                scope.launch { blocks.getOrNull(block)?.toTop() }
                             }
                         }
                         IntroNote(lesson.intro(store.lang))
@@ -668,7 +661,14 @@ private fun Newspaper(
             .background(if (paper.real) Press.old else Press.sheet, shape).border(1.dp, Press.hair, shape).padding(18.dp),
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
-            Text(paper.name, fontSize = 32.sp, fontWeight = FontWeight.Bold, fontFamily = serif, color = Press.ink, maxLines = 1, textAlign = TextAlign.Center)
+            // a long name ("El Pobrecito Hablador") gets smaller letters, never a second line
+            BasicText(
+                paper.name,
+                style = TextStyle(fontWeight = FontWeight.Bold, fontFamily = serif, color = Press.ink, textAlign = TextAlign.Center),
+                maxLines = 1,
+                softWrap = false,
+                autoSize = TextAutoSize.StepBased(minFontSize = 16.sp, maxFontSize = 32.sp, stepSize = 0.5.sp),
+            )
             paper.motto?.let { Text(it, fontSize = 12.sp, fontStyle = FontStyle.Italic, fontFamily = serif, color = Press.soft, textAlign = TextAlign.Center) }
             Box(Modifier.fillMaxWidth().height(1.dp).background(Press.ink))
             Text(
