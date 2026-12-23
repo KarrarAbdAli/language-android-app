@@ -251,9 +251,9 @@ val LocalNavigator = compositionLocalOf { Navigator() }
 
 /// Opens the screen for `value` when tapped, as SwiftUI's NavigationLink(value:).
 @Composable
-fun NavigationLink(value: Any, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable () -> Unit) {
+fun NavigationLink(value: Any, modifier: Modifier = Modifier, enabled: Boolean = true, fill: Boolean = false, content: @Composable () -> Unit) {
     val nav = LocalNavigator.current
-    Box(modifier.tappable(enabled = enabled) { nav.push(value) }) { content() }
+    Box(modifier.tappable(enabled = enabled) { nav.push(value) }, propagateMinConstraints = fill) { content() }
 }
 
 /// Opens a lesson: its id and title, for the screen to load it.
@@ -276,16 +276,18 @@ fun TabPage(chips: (@Composable () -> Unit)? = null, content: @Composable () -> 
     }
 }
 
-/// A grid that is one column on a phone and more on a tablet.
+/// A grid that is one column on a phone and more on a tablet. With `even`, the cards of a row are
+/// as tall as the tallest one (a `NavigationLink` around a card then needs `fill`).
 @Composable
-fun CardGrid(minimum: Dp = 300.dp, spacing: Dp = 16.dp, count: Int, item: @Composable (Int) -> Unit) {
+fun CardGrid(minimum: Dp = 300.dp, spacing: Dp = 16.dp, count: Int, even: Boolean = false, item: @Composable (Int) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val columns = maxOf(1, ((maxWidth + spacing) / (minimum + spacing)).toInt())
         Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
             for (start in 0 until count step columns) {
-                Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
+                val level = even && columns > 1
+                Row(if (level) Modifier.height(IntrinsicSize.Min) else Modifier, horizontalArrangement = Arrangement.spacedBy(spacing)) {
                     for (i in start until start + columns) {
-                        Box(Modifier.weight(1f)) { if (i < count) item(i) }
+                        Box(if (level) Modifier.weight(1f).fillMaxHeight() else Modifier.weight(1f), propagateMinConstraints = level) { if (i < count) item(i) }
                     }
                 }
             }

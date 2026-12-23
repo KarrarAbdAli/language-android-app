@@ -492,7 +492,7 @@ fun LessonCard(
                 }
             }
         }
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             RichText(title, style = display(21.sp), color = Theme.ink)
             if (!subtitle.repeats(Markup.plain(title))) {
                 Text(subtitle, style = Type.subheadline, color = Theme.inkSoft)
@@ -500,16 +500,18 @@ fun LessonCard(
             if (!about.isNullOrEmpty()) {
                 Text(about, style = Type.footnote, color = Theme.inkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
             }
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
-                if (minutes != null) Pill(T("{n} min", n = minutes), symbol = "clock")
-                Spacer(Modifier.weight(1f))
-                if (stars != null && stars > 0) StarsView(stars)
-                Spacer(Modifier.width(6.dp))
-                Icon(
-                    symbol(if (done) "checkmark.circle.fill" else "arrow.right.circle.fill"), null,
-                    tint = if (done) Theme.good else Theme.accent, modifier = Modifier.size(28.dp),
-                )
-            }
+        }
+        // cards side by side are equally tall; the row with the arrow sits at the foot of each
+        Spacer(Modifier.weight(1f))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp)) {
+            if (minutes != null) Pill(T("{n} min", n = minutes), symbol = "clock")
+            Spacer(Modifier.weight(1f))
+            if (stars != null && stars > 0) StarsView(stars)
+            Spacer(Modifier.width(6.dp))
+            Icon(
+                symbol(if (done) "checkmark.circle.fill" else "arrow.right.circle.fill"), null,
+                tint = if (done) Theme.good else Theme.accent, modifier = Modifier.size(28.dp),
+            )
         }
     }
 }

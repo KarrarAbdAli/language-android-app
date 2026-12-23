@@ -183,7 +183,7 @@ fun GrammarTab() {
         val level = store.currentLevel ?: return@TabPage
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(T("Every rule with pictures, coloured endings and a game."), style = Type.subheadline, color = Theme.inkSoft)
-            CardGrid(minimum = 320.dp, spacing = 12.dp, count = level.grammar.size) { i ->
+            CardGrid(minimum = 320.dp, spacing = 12.dp, count = level.grammar.size, even = true) { i ->
                 GrammarRow(level.grammar[i], i + 1, level.id.tone)
             }
         }
@@ -199,7 +199,7 @@ fun GrammarRow(entry: GrammarEntry, number: Int, tone: Color) {
     // A scene's grammar is done or not, as on the website; a grammar lesson also has stars.
     val done = entry.unit?.let { progress.grammarDone(it) } ?: progress.lessonDone(entry.id)
     val stars = if (entry.unit == null) progress.stars(entry.id) else 0
-    NavigationLink(link, enabled = entry.open) {
+    NavigationLink(link, enabled = entry.open, fill = true) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -265,9 +265,9 @@ fun SkillsTab() {
                 Text(T("{n} done", n = done), style = Type.subheadline, color = Theme.inkSoft)
             }
             ProgressBar(if (lessons.isEmpty()) 0.0 else done.toDouble() / lessons.size, tone = level.id.tone, modifier = Modifier.padding(bottom = 6.dp))
-            CardGrid(count = lessons.size) { i ->
+            CardGrid(count = lessons.size, even = true) { i ->
                 val entry = lessons[i]
-                NavigationLink(LessonLink(entry.id, entry.title), enabled = entry.open, modifier = Modifier.alpha(if (entry.open) 1f else 0.5f)) {
+                NavigationLink(LessonLink(entry.id, entry.title), enabled = entry.open, fill = true, modifier = Modifier.alpha(if (entry.open) 1f else 0.5f)) {
                     LessonCard(
                         picture = entry.thumb?.let { store.asset(it) },
                         number = i + 1,
@@ -299,9 +299,9 @@ fun ExamsTab() {
                 T("Mock exams in the shape of the official certificate exam: timed parts, a score at the end."),
                 style = Type.subheadline, color = Theme.inkSoft,
             )
-            CardGrid(minimum = 320.dp, spacing = 12.dp, count = level.exams.size) { i ->
+            CardGrid(minimum = 320.dp, spacing = 12.dp, count = level.exams.size, even = true) { i ->
                 val entry = level.exams[i]
-                NavigationLink(entry, enabled = entry.open) {
+                NavigationLink(entry, enabled = entry.open, fill = true) {
                     ExamRow(entry.id, entry.title(store.lang), level.id, entry.open)
                 }
             }
@@ -333,7 +333,7 @@ fun OfficialExams(level: Level) {
                 style = Type.footnote, fontWeight = FontWeight.SemiBold, color = Theme.ink,
                 modifier = Modifier.fillMaxWidth().background(Theme.ink.copy(alpha = 0.05f), RoundedCornerShape(14.dp)).padding(12.dp),
             )
-            CardGrid(minimum = 320.dp, spacing = 12.dp, count = mine.size) { OfficialLinkCard(mine[it], level) }
+            CardGrid(minimum = 320.dp, spacing = 12.dp, count = mine.size, even = true) { OfficialLinkCard(mine[it], level) }
         }
         return
     }
@@ -363,21 +363,21 @@ fun OfficialExams(level: Level) {
             for (maker in makers) {
                 val xs = list.filter { it.source?.publisher == maker }.sortedBy { if (it.youth == true) 1 else 0 }
                 Text(maker, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Theme.ink, modifier = Modifier.padding(top = 8.dp))
-                CardGrid(minimum = 320.dp, spacing = 12.dp, count = xs.size) { OfficialExamCard(xs[it]) }
+                CardGrid(minimum = 320.dp, spacing = 12.dp, count = xs.size, even = true) { OfficialExamCard(xs[it]) }
             }
         } else {
             val adults = list.filter { it.youth != true }
             val young = list.filter { it.youth == true }
-            CardGrid(minimum = 320.dp, spacing = 12.dp, count = adults.size) { OfficialExamCard(adults[it]) }
+            CardGrid(minimum = 320.dp, spacing = 12.dp, count = adults.size, even = true) { OfficialExamCard(adults[it]) }
             if (young.isNotEmpty()) {
                 Text(T("For children and young people"), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Theme.ink, modifier = Modifier.padding(top = 8.dp))
-                CardGrid(minimum = 320.dp, spacing = 12.dp, count = young.size) { OfficialExamCard(young[it]) }
+                CardGrid(minimum = 320.dp, spacing = 12.dp, count = young.size, even = true) { OfficialExamCard(young[it]) }
             }
         }
         // the maker's tests on screen (Goethe): links, after the papers
         if (onSites.isNotEmpty()) {
             Text(T("On the official sites"), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Theme.ink, modifier = Modifier.padding(top = 8.dp))
-            CardGrid(minimum = 320.dp, spacing = 12.dp, count = onSites.size) { OfficialLinkCard(onSites[it], level) }
+            CardGrid(minimum = 320.dp, spacing = 12.dp, count = onSites.size, even = true) { OfficialLinkCard(onSites[it], level) }
         }
     }
 }
@@ -466,7 +466,7 @@ fun ExamRow(id: String, title: String, level: Level, open: Boolean, symbol: Stri
 @Composable
 fun OfficialExamCard(entry: ExamBank.Entry) {
     val store = LocalCourseStore.current
-    NavigationLink(entry.exam, enabled = entry.open) {
+    NavigationLink(entry.exam, enabled = entry.open, fill = true) {
         ExamRow(entry.id, entry.title(store.lang), entry.level, entry.open, symbol = "building.columns.fill")
     }
 }
