@@ -397,8 +397,10 @@ data class ExamItem(
         }
 
         fun norm(s: String): String {
-            var t = s.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ").lowercase()
-            while (t.isNotEmpty() && t.last() in ".,;:!?") t = t.dropLast(1)
+            // Arabic: no vowel marks, and an alif typed without its hamza counts, as people write it every day
+            val bare = if (Arabic.has(s)) Arabic.bare(s).replace(Regex("[أإآ]"), "ا") else s
+            var t = bare.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ").lowercase()
+            while (t.isNotEmpty() && t.last() in ".,;:!?؟،؛") t = t.dropLast(1)
             return t
         }
     }
@@ -499,7 +501,16 @@ data class Lexicon(
     /// Word forms the course shows with a coloured ending, the usual job first. `LiveColour` uses
     /// them for the learner's own text.
     val ends: Map<String, List<FormEnding>>? = null,
-)
+) {
+    /// The meanings by a word's bare letters, for a form whose vowel marks the lexicon does not have (a case ending);
+    /// left out when the same letters are words with different meanings.
+    private val byLetters: Map<String, Localized> by lazy {
+        gloss.entries.filter { Arabic.has(it.key) }.groupBy({ Arabic.bare(it.key) }, { it.value })
+            .filter { it.value.distinct().size == 1 }.mapValues { it.value.first() }
+    }
+
+    fun meaning(word: String): Localized? = gloss[word.lowercase()] ?: if (Arabic.has(word)) byLetters[Arabic.bare(word)] else null
+}
 
 /// Where a form's coloured ending is: its job (a key of roles.json), the letters before it, and
 /// how many letters it has.

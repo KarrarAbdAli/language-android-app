@@ -15,6 +15,10 @@ data class Course(
     val native: String,
     /// BCP 47 tag for speech: pl-PL.
     val voice: String,
+    /// "rtl" for a course written from right to left (Arabic); null means left to right.
+    val dir: String? = null,
+    /// Texts carry vowel marks that the learner may hide (Arabic).
+    val marks: Boolean? = null,
     /// German: the article of each gender, {"m": "der", "f": "die", "n": "das", "p": "die"}.
     val art: Map<String, String>? = null,
     /// The accents a learner can choose between (English: en-GB, en-US); the first is `voice`.

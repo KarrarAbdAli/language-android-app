@@ -10,7 +10,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
@@ -105,14 +104,14 @@ private fun clock(seconds: Double): String {
     return "${s / 60}:${(s % 60).toString().padStart(2, '0')}"
 }
 
-/// A number as the Polish paper prints it: 5, or 2,5.
-private fun polish(x: Double): String {
+/// Points as the paper prints them: 5, or 2,5; in English and Arabic 2.5.
+private fun printed(x: Double, course: String): String {
     val r = (x * 100).roundToLong()
     val whole = r / 100
     val rest = r % 100
     if (rest == 0L) return "$whole"
     val frac = rest.toString().padStart(2, '0').trimEnd('0')
-    return "$whole,$frac"
+    return whole.toString() + (if (course == "en" || course == "ar") "." else ",") + frac
 }
 
 /// A dashed outline over the content, as the paper's boxes.
@@ -197,10 +196,12 @@ fun ExamGroupView(
                 Text(T("An extra task: not counted in your score."), style = Type.footnote, color = Theme.inkSoft)
             }
         }
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 10.dp)) {
+        // an Arabic title starts on the right, and its points stand on the left
+        DirectionOf(group.title) { Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 10.dp)) {
             Text(group.title, style = display(21.sp, FontWeight.Bold), color = Theme.ink)
-            group.points?.let { Text("${polish(it)} p.", style = Type.subheadline, fontWeight = FontWeight.SemiBold, color = Theme.inkSoft) }
-        }
+            if (Arabic.runsRight(group.title)) Spacer(Modifier.weight(1f))
+            group.points?.let { Text("${printed(it, store.code)} p.", style = Type.subheadline, fontWeight = FontWeight.SemiBold, color = Theme.inkSoft) }
+        } }
         // a writing task's text is the notice printed above its instruction (an advert, a letter)
         val text = group.text
         if (text != null && isWriting) {
@@ -209,10 +210,10 @@ fun ExamGroupView(
                 Modifier.fillMaxWidth().dashedBorder(Theme.inkSoft.copy(alpha = 0.6f), 12.dp).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                for (para in text.split("\n\n")) Text(para, fontSize = 17.sp, color = Theme.ink)
+                for (para in text.split("\n\n")) Text(para, Modifier.courseBlock(), fontSize = 17.sp, color = Theme.ink)
             }
         }
-        Text(group.task, style = Type.callout, fontWeight = FontWeight.SemiBold, color = Theme.ink)
+        Text(group.task, Modifier.courseBlock(), style = Type.callout, fontWeight = FontWeight.SemiBold, color = Theme.ink)
         val script = group.script
         if (script != null && listen != null) {
             ScriptPlayer(key, script, T("xm.playLine"), listen)
@@ -223,20 +224,22 @@ fun ExamGroupView(
             val hair = Theme.hair
             Text(
                 note, style = Type.callout, fontStyle = FontStyle.Italic, color = Theme.ink,
-                modifier = Modifier.drawBehind { drawRect(hair, size = Size(3.dp.toPx(), size.height)) }.padding(start = 10.dp),
+                modifier = Modifier.courseBlock().drawBehind { drawRect(hair, size = Size(3.dp.toPx(), size.height)) }.padding(start = 10.dp),
             )
         }
         group.img?.let { FitImage(it, 440.dp, 340.dp, radius = 14.dp, label = group.alt?.invoke(store.lang) ?: T("The picture printed with the task.")) }
-        group.example?.let { Text(it, style = Type.callout, fontStyle = FontStyle.Italic, color = Theme.inkSoft) }
+        group.example?.let { Text(it, Modifier.courseBlock(), style = Type.callout, fontStyle = FontStyle.Italic, color = Theme.inkSoft) }
         group.texts?.forEach { t ->
             Column(Modifier.fillMaxWidth().card(padding = 14.dp, radius = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                // a text with no letter of its own has its title above it
+                if (t.k.isEmpty()) t.title?.let { Text(it, Modifier.courseBlock(), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Theme.ink) }
                 Text(
-                    buildAnnotatedString {
+                    if (t.k.isEmpty()) AnnotatedString(t.text) else buildAnnotatedString {
                         withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(t.k + (t.title?.let { ". $it" } ?: ".")) }
                         append(" ")
                         append(t.text)
                     },
-                    fontSize = 17.sp, color = Theme.ink,
+                    Modifier.courseBlock(), fontSize = 17.sp, color = Theme.ink,
                 )
                 t.src?.let { Text(it, style = Type.caption, color = Theme.inkSoft) }
             }
@@ -244,7 +247,7 @@ fun ExamGroupView(
         // the word box is printed above the text
         group.bank?.let { bank ->
             val label = T("Words to use") + ": " + bank.joinToString(", ")
-            FlowRow(
+            CourseDirection { FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth().dashedBorder(Theme.hair, 14.dp).padding(10.dp).semantics(mergeDescendants = true) { contentDescription = label },
@@ -259,7 +262,7 @@ fun ExamGroupView(
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                     )
                 }
-            }
+            } }
         }
         if (group.letters == true) {
             LetterGapText(group, key, answers, Modifier.fillMaxWidth().card())
@@ -291,7 +294,7 @@ fun ExamGroupView(
                             append(" ")
                             append(o.text)
                         },
-                        style = Type.callout, color = Theme.ink,
+                        Modifier.courseBlock(), style = Type.callout, color = Theme.ink,
                     )
                 }
             }
@@ -312,19 +315,19 @@ fun ExamGroupView(
                     note = false, modifier = Modifier.padding(top = 6.dp),
                 )
             }
-            item.head?.let { Text(it, style = Type.footnote, fontWeight = FontWeight.Black, color = inkSoft, modifier = Modifier.padding(top = 4.dp)) }
+            item.head?.let { Text(it, style = Type.footnote, fontWeight = FontWeight.Black, color = inkSoft, modifier = Modifier.courseBlock().padding(top = 4.dp)) }
             // an example with nothing to ask or choose is filled in in the text
             val hidden = item.example == true && item.q == null && item.img == null && item.text == null && item.opts == null && group.text != null
             if (!hidden) {
                 val example = item.example == true
-                ExamItemRow(
+                CourseDirection { ExamItemRow(
                     item, pool,
                     bank = if (group.forms == true || item.model != null) null else group.bank,
                     answer = if (example) item.a ?: item.accept?.firstOrNull() ?: item.model else answers["$key.${item.n}"],
                     enabled = !example,
                 ) { new ->
                     if (new == null) answers.remove("$key.${item.n}") else answers["$key.${item.n}"] = new
-                }
+                } }
             }
         }
     }
@@ -349,7 +352,7 @@ fun GapText(text: String, modifier: Modifier = Modifier, answer: (Int) -> String
     val inkSoft = Theme.inkSoft
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         for (paragraph in text.split("\n\n")) {
-            Text(GapText.gapped(paragraph, inkSoft, answer), fontSize = 17.sp, lineHeight = 26.sp, color = Theme.ink)
+            Text(GapText.gapped(paragraph, inkSoft, answer), Modifier.courseBlock(), fontSize = 17.sp, lineHeight = 26.sp, color = Theme.ink)
         }
     }
 }
@@ -428,7 +431,7 @@ fun ExamGridTable(grid: ExamGrid, answer: (Int) -> String?) {
     val columns = rows.maxOf { it.size }
     val hair = Theme.hair
     val shade = Theme.ink.copy(alpha = 0.10f)
-    Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).semantics { contentDescription = label }) {
+    CourseDirection { Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).semantics { contentDescription = label }) {
         Layout(
             content = {
                 for (row in rows) for (k in 0 until columns) {
@@ -460,14 +463,14 @@ fun ExamGridTable(grid: ExamGrid, answer: (Int) -> String?) {
                 for (r in 0 until count) {
                     var x = 0
                     for (c in 0 until columns) {
-                        placeables[r * columns + c].place(x, y)
+                        placeables[r * columns + c].placeRelative(x, y)
                         x += widths[c]
                     }
                     y += heights[r]
                 }
             }
         }
-    }
+    } }
 }
 
 /// One numbered item: a short text or picture it asks about, then lettered choices, word choices,
@@ -482,7 +485,7 @@ fun ExamItemRow(
     enabled: Boolean = true,
     setAnswer: (String?) -> Unit,
 ) {
-    val shape = RoundedCornerShape(18.dp)
+    val code = LocalCourseStore.current.code
     /// Several answers: a number to pick, or a row of boxes to tick.
     val many = item.pick != null || item.tick == true
 
@@ -510,7 +513,8 @@ fun ExamItemRow(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (item.number.isNotEmpty()) Text(item.number, style = badge(15.sp), color = Theme.inkSoft, modifier = Modifier.widthIn(min = 22.dp))
-            item.points?.let { Text("(${polish(it)} p.)", style = Type.caption, fontWeight = FontWeight.SemiBold, color = Theme.inkSoft) }
+            if (LocalScript.current.arabic) Spacer(Modifier.weight(1f))
+            item.points?.let { Text("(${printed(it, code)} p.)", style = Type.caption, fontWeight = FontWeight.SemiBold, color = Theme.inkSoft) }
             if (item.example == true) {
                 Text(
                     T("Example"), style = Type.caption, fontWeight = FontWeight.Bold, color = Theme.inkSoft,
@@ -525,7 +529,7 @@ fun ExamItemRow(
                     Modifier.fillMaxWidth().background(Theme.paper, RoundedCornerShape(12.dp)).border(1.dp, Theme.hair, RoundedCornerShape(12.dp)).padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    for (para in it.split("\n\n")) Text(GapText.underlined(para), fontSize = 17.sp, color = Theme.ink)
+                    for (para in it.split("\n\n")) Text(GapText.underlined(para), Modifier.courseBlock(), fontSize = 17.sp, color = Theme.ink)
                 }
             } else {
                 Text(
@@ -536,7 +540,7 @@ fun ExamItemRow(
         }
         item.src?.let { Text(it, style = Type.caption, color = Theme.inkSoft) }
         item.img?.let { FitImage(it, 280.dp, 220.dp, label = T("Picture {k}", mapOf("k" to item.number))) }
-        item.q?.let { Text(GapText.underlined(it), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Theme.ink) }
+        item.q?.let { Text(GapText.underlined(it), Modifier.courseBlock(), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Theme.ink) }
         item.pick?.let { Text(T("Choose {n}.", mapOf("n" to it)), style = Type.footnote, fontWeight = FontWeight.Bold, color = Theme.inkSoft) }
         if (item.pick == null && item.tick == true) {
             Text(T("Tick every answer that fits."), style = Type.footnote, fontWeight = FontWeight.Bold, color = Theme.inkSoft)

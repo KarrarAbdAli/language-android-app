@@ -16,16 +16,13 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,6 +80,10 @@ fun SpeakingScreen(lesson: SpeakingLesson) {
     var translations by remember(lesson.id) { mutableStateOf(true) }
     // Hard mode shows the answers only in English: the learner must know the Polish.
     var hard by rememberStored("talk.hard", false)
+    // Arabic says "you" differently to a man and to a woman, and some answers end differently: the learner says once
+    // which forms are theirs. Asked only in a talk that has both.
+    var woman by rememberStored("talk.woman", false)
+    val twoForms = remember(lesson.id) { lesson.hasTwoForms }
     val bottom = rememberViewAnchor()
     val bubbles = remember(lesson.id) { mutableMapOf<Int, ViewAnchor>() }
 
@@ -92,6 +93,7 @@ fun SpeakingScreen(lesson: SpeakingLesson) {
     val ops = remember(lesson.id) { TalkActions(lesson, model, recorder, progress, scope) }
     ops.voice = store.voice
     ops.lang = store.lang
+    ops.woman = woman
 
     DisposableEffect(lesson.id) { onDispose { ops.quiet() } }
     // the newest line and what to do next stay in view; once more after the content has grown
@@ -133,6 +135,7 @@ fun SpeakingScreen(lesson: SpeakingLesson) {
         },
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            ScriptChips()
             if (step == LessonStep.Words) {
                 GlossList(lesson.phrases)
                 return@Column
@@ -171,7 +174,11 @@ fun SpeakingScreen(lesson: SpeakingLesson) {
                     Column(Modifier.fillMaxWidth().card(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (needsName) {
                             Text(T("What's your name?"), style = Type.headline, color = Theme.ink)
-                            AnswerField(name, { name = it }, T("Your first name"), onDone = { if (!noName) begin() })
+                            AnswerField(name, { name = it }, T("Your first name"), ofCourse = false, onDone = { if (!noName) begin() })
+                        }
+                        if (twoForms) {
+                            Text(T("sp.youAre"), style = Type.headline, color = Theme.ink)
+                            SegmentBar(T("sp.youAre"), listOf(false, true), woman, { woman = it }) { if (it) T("sp.woman") else T("sp.man") }
                         }
                         Text(T("Level"), style = Type.headline, color = Theme.ink)
                         SegmentBar(T("Level"), listOf(false, true), hard, { hard = it }) { if (it) T("Hard") else T("Easy") }
@@ -197,18 +204,18 @@ fun SpeakingScreen(lesson: SpeakingLesson) {
                     Box(Modifier.viewAnchor(anchor)) {
                         ChatBubble(
                             turn.text, if (translations) Learner.fill(turn.t(store.lang)) else null, turn.mine,
-                            if (turn.mine) T("You") else current.partner.name, speaking = model.speaking == i,
+                            if (turn.mine) T("You") else current.partner.name, speaking = model.speaking == i, rom = turn.rom?.let(Learner::fill),
                         ) { ops.replay(i) }
                     }
                 }
                 when (model.phase) {
                     TalkModel.Phase.Partner -> StatusLine(T("{name} is speaking…", mapOf("name" to current.partner.name)), "ellipsis.bubble.fill")
-                    TalkModel.Phase.Choosing -> Choices(lesson, model, translations, ops::pick)
+                    TalkModel.Phase.Choosing -> Choices(lesson, model, translations, woman, ops::pick)
                     TalkModel.Phase.YourTurn -> {
                         val turn = model.said.lastOrNull()
                         if (turn != null && turn.mine) {
                             YourTurnCard(
-                                turn.text, model.heardMine, recorder, last = model.step + 1 >= current.steps.size, tone = lesson.level.tone,
+                                turn.text, turn.rom?.let(Learner::fill), model.heardMine, recorder, last = model.step + 1 >= current.steps.size, tone = lesson.level.tone,
                                 hear = { ops.sayMine(turn.text) }, next = ops::goOn,
                             )
                         }
@@ -247,7 +254,7 @@ fun SpeakingScreen(lesson: SpeakingLesson) {
 
 /// The answers of a step: in the course language (with their meaning), or in hard mode only in English.
 @Composable
-private fun Choices(lesson: SpeakingLesson, model: TalkModel, translations: Boolean, pick: (Int) -> Unit) {
+private fun Choices(lesson: SpeakingLesson, model: TalkModel, translations: Boolean, woman: Boolean, pick: (Int) -> Unit) {
     val store = LocalCourseStore.current
     val current = lesson.talk(model.guest)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -263,7 +270,8 @@ private fun Choices(lesson: SpeakingLesson, model: TalkModel, translations: Bool
                     if (model.hard) {
                         Text(Learner.fill(reply.t(store.lang)))
                     } else {
-                        RichText(reply.text, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold))
+                        RichText(reply.text(woman), Modifier.courseBlock(), style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold))
+                        Rom(reply.rom(woman)?.let(Learner::fill))
                         if (translations) Text(Learner.fill(reply.t(store.lang)), style = Type.footnote, color = Theme.inkSoft)
                     }
                 }
@@ -292,6 +300,8 @@ class TalkActions(
 ) {
     var voice = "pl-PL"
     var lang = "en"
+    /// The learner is a woman: the lines that change take their second form.
+    var woman = false
     private val current: SpeakingLesson.Talk get() = lesson.talk(model.guest)
 
     fun quiet() {
@@ -328,8 +338,9 @@ class TalkActions(
     /// The partner says step `i` (or the last line). The answers show once the partner has finished.
     private fun partnerSays(i: Int) {
         val talk = current
-        val (say, t) = if (i < talk.steps.size) talk.steps[i].say to talk.steps[i].t else talk.end.say to talk.end.t
-        model.said.add(TalkModel.Turn(say, t, false))
+        val step = talk.steps.getOrNull(i)
+        val say = step?.say(woman) ?: talk.end.say(woman)
+        model.said.add(TalkModel.Turn(say, step?.t ?: talk.end.t, false, if (step != null) step.rom(woman) else talk.end.rom(woman)))
         model.phase = TalkModel.Phase.Partner
         val run = model.run
         val index = model.said.size - 1
@@ -361,14 +372,14 @@ class TalkActions(
         if (model.phase != TalkModel.Phase.Choosing) return
         val reply = current.steps[model.step].options[o]
         if (reply.ok == true) {
-            model.said.add(TalkModel.Turn(reply.text, reply.t, true))
+            model.said.add(TalkModel.Turn(reply.text(woman), reply.t, true, reply.rom(woman)))
             model.why = null
             model.wrong.clear()
             model.missedThisStep = false
             model.heardMine = false
             model.phase = TalkModel.Phase.YourTurn
             recorder.reset()
-            sayMine(reply.text)
+            sayMine(reply.text(woman))
         } else {
             if (!model.missedThisStep) model.mistakes += 1
             model.missedThisStep = true
@@ -429,7 +440,8 @@ class TalkActions(
 }
 
 class TalkModel(steps: Int) {
-    data class Turn(val text: String, val t: Localized, val mine: Boolean)
+    /// `rom`: the line in Latin letters, in an Arabic course.
+    data class Turn(val text: String, val t: Localized, val mine: Boolean, val rom: String? = null)
 
     enum class Phase {
         /// Before the start.
@@ -621,6 +633,8 @@ fun StatusLine(text: String, symbol: String) {
 @Composable
 fun YourTurnCard(
     text: String,
+    /// The same in Latin letters, in an Arabic course.
+    rom: String?,
     /// The voice has said it once.
     heard: Boolean,
     recorder: VoiceRecorder,
@@ -636,7 +650,10 @@ fun YourTurnCard(
             }
             Text(if (heard) T("Your turn: say it aloud") else T("Listen to your answer…"), style = Type.headline, color = Theme.ink)
         }
-        RichText(text, style = display(21.sp), color = Theme.ink)
+        Column {
+            RichText(text, Modifier.courseBlock(), style = display(21.sp), color = Theme.ink)
+            Rom(rom, size = 15.sp)
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SecondaryButton(T("Hear it"), Modifier.weight(1f), symbol = "speaker.wave.2.fill", onClick = hear)
             Box(Modifier.weight(1f)) { RecordButton(recorder) }
@@ -692,7 +709,7 @@ fun RecordButton(recorder: VoiceRecorder) {
 }
 
 @Composable
-fun ChatBubble(text: String, meaning: String?, mine: Boolean, name: String, speaking: Boolean = false, tap: () -> Unit) {
+fun ChatBubble(text: String, meaning: String?, mine: Boolean, name: String, speaking: Boolean = false, rom: String? = null, tap: () -> Unit) {
     val shape = bubbleShape(mine)
     val hint = T("Says it again")
     Column(
@@ -718,6 +735,7 @@ fun ChatBubble(text: String, meaning: String?, mine: Boolean, name: String, spea
                 .padding(12.dp),
         ) {
             RichText(text, style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Medium), color = if (mine) Color.White else Theme.ink)
+            Rom(rom, color = if (mine) Color.White.copy(alpha = 0.85f) else Theme.inkSoft)
             meaning?.let { RichText(it, style = Type.footnote, color = if (mine) Color.White.copy(alpha = 0.85f) else Theme.inkSoft) }
         }
     }
@@ -772,6 +790,7 @@ fun WritingScreen(lesson: WritingLesson) {
         },
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            ScriptChips()
             when (step) {
                 LessonStep.Write -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Text(lesson.prompt(store.lang), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Theme.ink)
@@ -790,6 +809,7 @@ fun WritingScreen(lesson: WritingLesson) {
                                         .padding(horizontal = 10.dp, vertical = 6.dp),
                                 ) {
                                     RichText(word.w, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), color = Theme.ink)
+                                    Rom(word.rom, size = 12.sp)
                                     Text(word.t(store.lang), style = Type.caption2, color = Theme.inkSoft)
                                 }
                             }
@@ -802,11 +822,11 @@ fun WritingScreen(lesson: WritingLesson) {
                             .border(1.5.dp, if (writing) Theme.accent else Theme.hair, shape),
                     ) {
                         if (text.isEmpty()) {
-                            Text(lesson.placeholder(store.lang), fontSize = 18.sp, color = Theme.inkSoft.copy(alpha = 0.7f), modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp))
+                            Text(lesson.placeholder(store.lang), fontSize = 18.sp, color = Theme.inkSoft.copy(alpha = 0.7f), modifier = Modifier.courseBlock().padding(horizontal = 14.dp, vertical = 14.dp))
                         }
                         BasicTextField(
                             text, ::setText,
-                            textStyle = TextStyle(fontSize = 18.sp, color = Theme.ink),
+                            textStyle = courseField(TextStyle(fontSize = 18.sp, color = Theme.ink)),
                             cursorBrush = SolidColor(Theme.accent),
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, autoCorrectEnabled = false),
                             modifier = Modifier.fillMaxWidth().heightIn(min = 150.dp).onFocusChanged { writing = it.isFocused }
@@ -819,7 +839,7 @@ fun WritingScreen(lesson: WritingLesson) {
                             modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp).semantics { contentDescription = countLabel },
                         )
                     }
-                    Box(Modifier.horizontalScroll(rememberScrollState())) { LetterKeys({ setText(text + it) }) }
+                    LetterRow { setText(text + it) }
                     if (text.isNotBlank()) {
                         Column(Modifier.fillMaxWidth().card(padding = 14.dp, radius = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -840,7 +860,8 @@ fun WritingScreen(lesson: WritingLesson) {
                             Icon(symbol(if (on) "checkmark.square.fill" else "square"), null, tint = if (on) Theme.good else Theme.inkSoft, modifier = Modifier.size(24.dp))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(point.t(store.lang), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Theme.ink)
-                                RichText(point.ex, style = Type.subheadline, color = Theme.inkSoft)
+                                // an Arabic example stands apart from the English, a little larger
+                                RichText(point.ex, style = if (Arabic.runsRight(Markup.plain(point.ex))) TextStyle(fontSize = 17.sp) else Type.subheadline, color = Theme.inkSoft)
                             }
                         }
                     }
@@ -862,7 +883,7 @@ fun WritingScreen(lesson: WritingLesson) {
                     for (line in lesson.model) {
                         Row(Modifier.fillMaxWidth().card(padding = 12.dp, radius = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                RichText(line.text, style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Medium), color = Theme.ink)
+                                RichText(line.text, Modifier.courseBlock(), style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Medium), color = Theme.ink)
                                 Text(line.t(store.lang), style = Type.subheadline, color = Theme.inkSoft)
                             }
                             SpeakButton(line.text, size = 32.dp)

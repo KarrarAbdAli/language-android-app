@@ -13,6 +13,7 @@ import kotlinx.serialization.json.jsonPrimitive
 @Serializable(with = LessonSerializer::class)
 sealed interface Lesson {
     val id: String
+    val level: Level
     val title: String
 
     /// Every question of the lesson, for the checks.
@@ -37,7 +38,7 @@ object LessonSerializer : TreeSerializer<Lesson>("Lesson") {
 @Serializable
 data class ListeningLesson(
     override val id: String,
-    val level: Level,
+    override val level: Level,
     override val title: String,
     val t: Localized,
     val intro: Localized,
@@ -71,6 +72,8 @@ data class StoryLine(
     val who: String,
     val text: String,
     val t: Localized,
+    /// How it sounds in Latin letters, for a course in another alphabet (Arabic: "kitāb").
+    val rom: String? = null,
 )
 
 // MARK: Reading
@@ -79,7 +82,7 @@ data class StoryLine(
 @Serializable
 data class ReadingLesson(
     override val id: String,
-    val level: Level,
+    override val level: Level,
     override val title: String,
     val t: Localized,
     val intro: Localized,
@@ -181,7 +184,7 @@ data class ReadingBlock(
 @Serializable
 data class SpeakingLesson(
     override val id: String,
-    val level: Level,
+    override val level: Level,
     override val title: String,
     val t: Localized,
     val intro: Localized,
@@ -215,6 +218,12 @@ data class SpeakingLesson(
         if (g != null) return Talk(g.partner, g.steps, g.end, g.focus)
         return Talk(partner, steps, end, focus)
     }
+
+    /// Whether a line of the talk is said in another way to a woman, or by one (Arabic).
+    val hasTwoForms: Boolean
+        get() = (listOf(talk(null)) + guests.orEmpty().indices.map(::talk)).any { t ->
+            t.end.sayF != null || t.steps.any { s -> s.sayF != null || s.options.any { it.textF != null } }
+        }
 }
 
 /// A guest at a party: a talk of its own, picked by tapping them on the lesson picture at `focus`.
@@ -239,7 +248,15 @@ data class SpeakingStep(
     val say: String,
     val t: Localized,
     val options: List<Reply>,
-)
+    /// How it sounds in Latin letters, for a course in another alphabet (Arabic: "kitāb").
+    val rom: String? = null,
+    /// The same line said to a woman, where the language changes it (Arabic), and its Latin letters.
+    val sayF: String? = null,
+    val romF: String? = null,
+) {
+    fun say(woman: Boolean): String = sayF.takeIf { woman } ?: say
+    fun rom(woman: Boolean): String? = romF.takeIf { woman } ?: rom
+}
 
 @Serializable
 data class Reply(
@@ -251,13 +268,29 @@ data class Reply(
     /// A wrong reply whose only mistake is its form (an ending, a case), so its English reads like
     /// a right one. Hard mode shows only the English and leaves these out.
     val form: Boolean? = null,
-)
+    /// How it sounds in Latin letters, for a course in another alphabet (Arabic: "kitāb").
+    val rom: String? = null,
+    /// The same reply said by a woman, where the language changes it (Arabic), and its Latin letters.
+    val textF: String? = null,
+    val romF: String? = null,
+) {
+    fun text(woman: Boolean): String = textF.takeIf { woman } ?: text
+    fun rom(woman: Boolean): String? = romF.takeIf { woman } ?: rom
+}
 
 @Serializable
 data class EndLine(
     val say: String,
     val t: Localized,
-)
+    /// How it sounds in Latin letters, for a course in another alphabet (Arabic: "kitāb").
+    val rom: String? = null,
+    /// The same line said to a woman, where the language changes it (Arabic), and its Latin letters.
+    val sayF: String? = null,
+    val romF: String? = null,
+) {
+    fun say(woman: Boolean): String = sayF.takeIf { woman } ?: say
+    fun rom(woman: Boolean): String? = romF.takeIf { woman } ?: rom
+}
 
 // MARK: Writing
 
@@ -265,7 +298,7 @@ data class EndLine(
 @Serializable
 data class WritingLesson(
     override val id: String,
-    val level: Level,
+    override val level: Level,
     override val title: String,
     val t: Localized,
     val intro: Localized,
@@ -301,7 +334,7 @@ data class ModelLine(
 @Serializable
 data class GrammarLesson(
     override val id: String,
-    val level: Level,
+    override val level: Level,
     override val title: String,
     val t: Localized,
     val intro: Localized,
@@ -321,6 +354,8 @@ data class GrammarLesson(
 data class Caption(
     val text: String,
     val t: Localized,
+    /// How it sounds in Latin letters, for a course in another alphabet (Arabic: "kitāb").
+    val rom: String? = null,
 )
 
 @Serializable
@@ -375,6 +410,8 @@ data class GrammarExample(
     /// General rules behind it: keys of rules.json.
     val notes: List<String>,
     val pic: Pic? = null,
+    /// How it sounds in Latin letters, for a course in another alphabet (Arabic: "kitāb").
+    val rom: String? = null,
 )
 
 /// Try it: pick from a (and b) and see the sentence.
@@ -407,4 +444,6 @@ data class LabCell(
     val text: String,
     val t: Localized,
     val pic: PaintedPic? = null,
+    /// How it sounds in Latin letters, for a course in another alphabet (Arabic: "kitāb").
+    val rom: String? = null,
 )

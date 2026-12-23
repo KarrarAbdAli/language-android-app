@@ -47,4 +47,6 @@ data class PaintedPic(
 data class Gloss(
     val w: String,
     val t: Localized,
+    /// How it sounds in Latin letters, for a course in another alphabet (Arabic: "kitāb").
+    val rom: String? = null,
 )

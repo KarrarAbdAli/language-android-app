@@ -181,4 +181,43 @@ class DecodeCheck {
         if (problems.isNotEmpty()) fail(problems.joinToString("\n") { "✗ $it" } + "\n${problems.size} problems")
         println("✓ $decoded files decode with the app's models, and every picture they name is in the manifest.")
     }
+
+    /// The rules for right-to-left text (`Arabic`), on a few words where a slip would be heard or seen.
+    @Test
+    fun arabicRules() {
+        fun same(what: String, got: Any?, want: Any?) { if (got != want) problems.add("$what: $got, not $want") }
+        // before a pause the last short ending is not said, and a place in the said text finds the shown one
+        val said = Arabic.pausal("هٰذَا بَيْتٌ كَبِيرٌ.")
+        same("pausal", said.text, "هٰذَا بَيْتٌ كَبِيرْ.")
+        same("pausal, a word alone", Arabic.pausal("كِتَابٌ").text, "كِتَابٌ")
+        same("pausal, ة", Arabic.pausal("هِيَ طَالِبَةٌ.").text, "هِيَ طَالِبَة.")
+        same("pausal, أَنْتِ", Arabic.pausal("مِنْ أَيْنَ أَنْتِ؟").text, "مِنْ أَيْنَ أَنْتِ؟")
+        // "your" keeps its ending, a ك that belongs to the word does not
+        same("pausal, كِتَابُكَ", Arabic.pausal("هٰذَا كِتَابُكَ.").text, "هٰذَا كِتَابُكَ.")
+        same("pausal, وَالِدُكَ", Arabic.pausal("هٰذَا وَالِدُكَ.").text, "هٰذَا وَالِدُكَ.")
+        same("pausal, السَّمَكِ", Arabic.pausal("سُوقُ السَّمَكِ.").text, "سُوقُ السَّمَكْ.")
+        same("pausal, هُنَاكَ", Arabic.pausal("هُوَ هُنَاكَ.").text, "هُوَ هُنَاكْ.")
+        val pause = Arabic.pausal("هِيَ طَالِبَةٌ. أَهْلًا!")
+        val word = pause.text.indexOf("أَهْلًا")
+        same("offsets after a cut ending", pause.shown(TextRange(word, 7)).location, "هِيَ طَالِبَةٌ. أَهْلًا!".indexOf("أَهْلًا"))
+        same("other languages", Arabic.pausal("To jest kot.").text, "To jest kot.")
+        // typing: the marks and the kind of digit do not matter, a wrong letter does
+        same("bare", Arabic.bare("أَوْلَادٌ ٣"), "أولاد 3")
+        same("plain letters", Arabic.plainLetters("مَدْرَسَةٌ"), Arabic.plainLetters("مدرسه"))
+        // direction: most letters decide
+        same("an English note", Arabic.runsRight("كِتَاب is a book"), false)
+        same("an Arabic line", Arabic.runsRight("اِسْمِي \u2068Anna\u2069."), true)
+        // a colour inside a joined word keeps the letters joined
+        same("joined", Arabic.joined("بَيْ{case:تٌ}"), "بَيْ\u200D{case:\u200Dتٌ}")
+        same("not joined after و", Arabic.joined("يَوْ{case:مٌ}"), "يَوْ{case:مٌ}")
+        same("Polish stays", Arabic.joined("kaw{acc:ę}"), "kaw{acc:ę}")
+        // the alphabet's example words, cut round their letter
+        fun marked(word: String, letter: String) = Arabic.around(word, letter)?.second?.replace("\u200D", "")
+        same("ا in a word", marked("سَاعَة", "ا"), "ا")
+        same("لا in a word", marked("فَلَافِل", "لا"), "لَا")
+        same("a vowel mark", marked("كِتَاب", "ـِ"), "كِ")
+        same("a letter that is not there", marked("بَيْت", "ا"), null)
+        if (problems.isNotEmpty()) fail(problems.joinToString("\n") { "✗ $it" } + "\n${problems.size} problems")
+        println("✓ Right-to-left text follows the website's rules.")
+    }
 }

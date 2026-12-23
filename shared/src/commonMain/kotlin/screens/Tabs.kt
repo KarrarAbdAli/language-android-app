@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -118,7 +117,7 @@ fun SceneTile(entry: UnitEntry, number: Int, tone: Color) {
 fun LetterTile(letters: List<Letter>, modifier: Modifier = Modifier) {
     // three letters of the course, its own letters first ("Ąą Ćć Ęę" in Polish, "Aa Bb Cc" in English)
     val own = letters.filter { it.special == true }
-    val sample = (if (own.size >= 3) own else letters).take(3).joinToString(" ") { it.l + it.l.lowercase() }
+    val sample = (if (own.size >= 3) own else letters).take(3).joinToString(" ") { if (it.l.lowercase() == it.l) it.l else it.l + it.l.lowercase() }
     Box(
         modifier.background(Brush.linearGradient(listOf(Theme.sun, Theme.accent.copy(alpha = 0.8f)))),
         contentAlignment = Alignment.Center,

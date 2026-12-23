@@ -3,6 +3,7 @@ package com.karrarabdali.languages.data
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.karrarabdali.languages.models.Arabic
 import com.karrarabdali.languages.models.Localized
 import com.karrarabdali.languages.models.UIStrings
 import com.karrarabdali.languages.models.UIText
@@ -66,7 +67,9 @@ object Interface {
         val all = mutableMapOf("lang" to t.courseName(lang), "langIn" to t.courseNameIn(lang))
         if (n != null) all["n"] = n.toString()
         all.putAll(slots)
-        for ((name, value) in all) out = out.replace("{$name}", value)
+        // an Arabic word in an English sentence keeps the marks around it in their places
+        val fromRight = Arabic.runsRight(out)
+        for ((name, value) in all) out = out.replace("{$name}", if (fromRight) value else Arabic.apart(value))
         return out
     }
 }

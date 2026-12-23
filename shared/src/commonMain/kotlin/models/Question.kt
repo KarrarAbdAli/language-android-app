@@ -62,6 +62,8 @@ data class OrderQuestion(
     val words: List<String>,
     val alt: List<String> = emptyList(),
     val t: Localized,
+    /// The tiles are the letters of one word, written together (the Arabic letters lessons).
+    val join: Boolean? = null,
 ) : Question
 
 @Serializable

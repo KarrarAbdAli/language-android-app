@@ -16,7 +16,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,12 +68,14 @@ fun GrammarScreen(lesson: GrammarLesson) {
         },
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            ScriptChips()
             when (step) {
                 LessonStep.Lab -> LabView(lesson.lab) { shown = it }
                 LessonStep.Practice -> QuizView(quiz, tone = lesson.level.tone) { progress.finishLesson(lesson.id, it) }
                 else -> {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         RichText(lesson.caption.text, style = display(22.sp, FontWeight.Bold), color = Theme.ink)
+                        Rom(lesson.caption.rom, size = 15.sp)
                         Text(lesson.caption.t(store.lang), style = Type.subheadline, color = Theme.inkSoft)
                     }
                     IntroNote(lesson.intro(store.lang))
@@ -122,6 +123,7 @@ fun ExampleRow(example: GrammarExample, rules: CourseRules?, show: () -> Unit) {
             example.pic?.let { Box(Modifier.size(64.dp).clip(RoundedCornerShape(12.dp))) { PicView(it, Modifier.matchParentSize()) } }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 RichText(example.text, style = TextStyle(fontSize = 19.sp, fontWeight = FontWeight.SemiBold), color = Theme.ink)
+                Rom(example.rom)
                 Text(example.t(store.lang), style = Type.subheadline, color = Theme.inkSoft)
             }
             SpeakButton(example.text, size = 32.dp, onTap = show)
@@ -176,7 +178,8 @@ fun GrammarTableView(table: GrammarTable, show: (Pic) -> Unit) {
     val pics = table.pics
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         BlockTitle(table.title(store.lang), "tablecells")
-        Box(Modifier.fillMaxWidth().clip(shape).background(Theme.card).border(1.dp, Theme.hair, shape).horizontalScroll(rememberScrollState())) {
+        // an Arabic table's cells run from the right, and a wide one starts there
+        CourseDirection { Box(Modifier.fillMaxWidth().clip(shape).background(Theme.card).border(1.dp, Theme.hair, shape).horizontalScroll(rememberScrollState())) {
             // a grid whose columns are as wide as their widest cell, as SwiftUI's Grid
             val cells = mutableListOf<@Composable () -> Unit>()
             val columns = table.head.size + (if (pics != null) 1 else 0)
@@ -222,7 +225,7 @@ fun GrammarTableView(table: GrammarTable, show: (Pic) -> Unit) {
             Box(Modifier.padding(14.dp)) {
                 TableGrid(columns, cells.size / columns, spacing = 14.dp, divider = { HorizontalDivider(color = hair) }) { i -> cells[i]() }
             }
-        }
+        } }
     }
 }
 
@@ -247,7 +250,7 @@ private fun TableGrid(columns: Int, rows: Int, spacing: androidx.compose.ui.unit
                 var x = 0
                 for (c in 0 until columns) {
                     val p = cells[r * columns + c]
-                    p.place(x, y + (heights[r] - p.height) / 2)
+                    p.placeRelative(x, y + (heights[r] - p.height) / 2)
                     x += widths[c] + gap
                 }
                 y += heights[r]
@@ -281,7 +284,7 @@ fun LabView(lab: Lab, show: (Pic?) -> Unit) {
     fun axis(axis: LabAxis, selection: Int, select: (Int) -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(axis.label(store.lang).uppercase(), style = Type.caption, fontWeight = FontWeight.Bold, color = Theme.inkSoft)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            DirectionOf(axis.opts.joinToString(" ") { Markup.plain(it.w) }) { FlowRow(Modifier.courseBlock(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 axis.opts.forEachIndexed { i, option ->
                     val on = selection == i
                     Row(
@@ -306,7 +309,7 @@ fun LabView(lab: Lab, show: (Pic?) -> Unit) {
                         RichText(option.w, style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold), color = if (on) Theme.card else Theme.ink)
                     }
                 }
-            }
+            } }
         }
     }
 
@@ -323,9 +326,10 @@ fun LabView(lab: Lab, show: (Pic?) -> Unit) {
                     modifier = Modifier.fillMaxWidth().background(Theme.tintSun, RoundedCornerShape(20.dp)).padding(18.dp),
                 ) {
                     Row(verticalAlignment = Alignment.Top) {
-                        RichText(cell.text, style = display(26.sp, FontWeight.Bold), color = Theme.ink, modifier = Modifier.weight(1f))
+                        Box(Modifier.weight(1f)) { RichText(cell.text, style = display(26.sp, FontWeight.Bold), color = Theme.ink) }
                         SpeakButton(cell.text, size = 40.dp)
                     }
+                    Rom(cell.rom, size = 16.sp)
                     Text(cell.t(store.lang), style = Type.callout, color = Theme.inkSoft)
                 }
             }

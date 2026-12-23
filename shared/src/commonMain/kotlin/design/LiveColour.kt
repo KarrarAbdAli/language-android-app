@@ -1,5 +1,6 @@
 package com.karrarabdali.languages.design
 
+import com.karrarabdali.languages.models.Arabic
 import com.karrarabdali.languages.models.FormEnding
 import com.karrarabdali.languages.models.TextToken
 
@@ -39,8 +40,8 @@ object LiveColour {
         val genitive = "do od ode bez dla u obok koło około oprócz zamiast według podczas wśród spod zza znad sprzed naprzeciwko wokół dookoła blisko"
         for (word in genitive.split(" ")) put(word, listOf("gen"))
     }
-    private val clauseEnd = ".,!?;:()–—…\n".toSet()
-    private val sentenceEnd = ".!?…\n".toSet()
+    private val clauseEnd = ".,!?;:()–—…\n؟،؛".toSet()
+    private val sentenceEnd = ".!?…\n؟".toSet()
 
     data class Result(val pieces: List<Piece>, val used: List<String>)
 
@@ -87,7 +88,8 @@ object LiveColour {
                 out.add(Piece(letters.substring(end.at, end.at + end.len), end.job))
                 if (end.at + end.len < letters.length) out.add(Piece(letters.substring(end.at + end.len), null))
             } else {
-                val tag = colours.tags[low]
+                // Arabic is typed without its vowel marks
+                val tag = colours.tags[low] ?: colours.tags[Arabic.bare(low)]
                 if (tag != null) {
                     val job = if (tag == "pl") "p" else tag
                     used.add(job)

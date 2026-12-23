@@ -106,12 +106,13 @@ object LinePlayer {
     }
 }
 
-/// Compares typed answers loosely: case, spaces and the final full stop do not count.
+/// Compares typed answers loosely: case, spaces and the final full stop do not count, nor do the vowel marks
+/// of Arabic, which nobody types.
 object Answers {
-    private const val marks = ".,!?;:…\"'()[]{}-–—«»„”“/¡¿"
+    private const val marks = ".,!?;:…\"'()[]{}-–—«»„”“/¡¿؟،؛"
 
     fun normalize(s: String): String =
-        Markup.plain(s)
+        Arabic.bare(Markup.plain(s))
             .lowercase()
             .trim { it.isWhitespace() || it in marks }
             .split(Regex("\\s+"))
@@ -119,4 +120,8 @@ object Answers {
             .joinToString(" ")
 
     fun same(a: String, b: String): Boolean = normalize(a) == normalize(b)
+
+    /// Arabic written nearly right: another alif for أ إ آ, ه for ة or ي for ى. It counts, and the right
+    /// spelling is shown.
+    fun near(a: String, b: String): Boolean = Arabic.has(b) && !same(a, b) && Arabic.plainLetters(normalize(a)) == Arabic.plainLetters(normalize(b))
 }

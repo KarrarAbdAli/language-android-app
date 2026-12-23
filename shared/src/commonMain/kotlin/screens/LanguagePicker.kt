@@ -259,7 +259,8 @@ private fun StepDots(count: Int, at: Int) {
 /// (Arabic: ع, not the ا of its article).
 @Composable
 fun LanguageFlag(code: String?, native: String, size: Dp = 30.dp) {
-    val emoji = flagEmoji(code)
+    // "ar" is the language here; as a country code it would be Argentina
+    val emoji = if (code == "ar") null else flagEmoji(code)
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         if (emoji != null) {
             Text(emoji, fontSize = (size.value * 0.78f).sp)

@@ -14,6 +14,7 @@ import com.karrarabdali.languages.data.CourseStore
 import com.karrarabdali.languages.data.LocalCourseStore
 import com.karrarabdali.languages.data.LocalProgressStore
 import com.karrarabdali.languages.data.ProgressStore
+import com.karrarabdali.languages.design.CourseScript
 import com.karrarabdali.languages.design.LocalDark
 import com.karrarabdali.languages.design.Theme
 import com.karrarabdali.languages.screens.RootView
@@ -37,7 +38,8 @@ fun LanguageApp() {
                 LocalProgressStore provides progress,
                 LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
             ) {
-                RootView()
+                // an Arabic course brings its own font, its vowel marks and its Latin letters
+                CourseScript(store.level) { RootView() }
             }
         }
     }

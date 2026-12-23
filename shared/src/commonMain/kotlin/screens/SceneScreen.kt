@@ -24,7 +24,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,9 +73,11 @@ fun UnitScreen(entry: UnitEntry) {
         Box(Modifier.weight(1f)) {
             AsyncContent(entry.id, load = { store.unit(entry.id) }) { unit ->
                 LaunchedEffect(unit) { title = unit.title }
-                when (unit) {
-                    is SceneUnit -> SceneScreen(unit)
-                    is AlphabetUnit -> AlphabetScreen(unit)
+                CourseScript(unit.level) {
+                    when (unit) {
+                        is SceneUnit -> SceneScreen(unit)
+                        is AlphabetUnit -> AlphabetScreen(unit)
+                    }
                 }
             }
         }
@@ -214,8 +215,9 @@ fun SceneScreen(scene: SceneUnit, initialMode: SceneMode = SceneMode.Learn) {
     fun spell(typed: String) {
         val t = rounds.target ?: return
         val item = scene.items[t]
-        val target = Markup.plain(item.w).lowercase()
-        val given = typed.lowercase()
+        // Arabic is typed without its vowel marks
+        val target = Arabic.bare(Markup.plain(item.w)).lowercase()
+        val given = Arabic.bare(typed).lowercase()
         val right = given == target
         val near = !right && given.withoutSpecialLetters == target.withoutSpecialLetters
         val slots = mapOf<String, Any>("w" to item.w, "tr" to item.t(store.lang))
@@ -394,6 +396,7 @@ private fun WordGrid(
         if (player.isPlaying && player.index < requesters.size) requesters[player.index].reveal()
     }
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        ScriptChips()
         SegmentBar(T("How to learn"), listOf(false, true), cover, setCover) { if (it) T("Cover and say") else T("Listen and repeat") }
         Text(
             if (!cover) T("Listen to each word and say it after the voice.")
@@ -475,6 +478,7 @@ fun WordRow(
                         item.g?.let { GenderMark(it.rawValue, 12.dp) }
                         if (item.a != null) ArticleTag(item.a)
                     }
+                    Rom(item.rom, size = 13.sp)
                     Text(item.gloss(store.lang).ifEmpty { " " }, style = Type.caption, color = Theme.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -496,7 +500,10 @@ fun WordPanel(scene: SceneUnit, selected: Int?, covered: Boolean = false, yourTu
         Row(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().height(90.dp).background(Theme.card).padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxWidth().background(Theme.card)
+                // a word with vowel marks, its Latin letters and its meaning need more room
+                .then(if (LocalScript.current.arabic) Modifier.heightIn(min = 112.dp).padding(vertical = 4.dp) else Modifier.height(90.dp))
+                .padding(horizontal = 16.dp),
         ) {
             Loupe(scene.img, item, number = selected?.let { it + 1 }, size = 68.dp, tone = tone)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -506,6 +513,7 @@ fun WordPanel(scene: SceneUnit, selected: Int?, covered: Boolean = false, yourTu
                         item.g?.let { GenderMark(it.rawValue, 16.dp) }
                         if (item.a != null) ArticleTag(item.a)
                     }
+                    Rom(item.rom)
                     Text(item.gloss(store.lang), style = Type.subheadline, color = Theme.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (yourTurn) TurnLabel(T("Your turn: say it"), tone)
                 } else if (item != null) {
@@ -568,7 +576,6 @@ private fun GameContent(
 
 // MARK: Alphabet
 
-/// The alphabet: every letter with its name and a word. The chosen letter stays big at the top.
 /// The example word with every place its letter appears in the accent colour, as on the website:
 /// ą marked in "ząb" for Ą, "ch" in "chleb".
 fun markedLetter(word: String, letter: String, accent: Color): AnnotatedString {
@@ -586,8 +593,29 @@ fun markedLetter(word: String, letter: String, accent: Color): AnnotatedString {
     }
 }
 
+/// The alphabet: every letter with its name and a word. The chosen letter stays big at the top. The Arabic one runs
+/// from the right, always shows its vowel marks, and has the game "Find the letter".
 @Composable
 fun AlphabetScreen(unit: AlphabetUnit) {
+    if (!LocalScript.current.arabic) {
+        LettersPage(unit)
+        return
+    }
+    var part by remember(unit.id) { mutableStateOf(AlphabetPart.Letters) }
+    AllMarks {
+        Column(Modifier.fillMaxSize().paperBackground()) {
+            StepBar(
+                AlphabetPart.entries, part, { Speaker.stop(); part = it },
+                label = { if (it == AlphabetPart.Letters) T("alpha.tabLetters") else T("alpha.tabGame") },
+            )
+            Box(Modifier.weight(1f)) { if (part == AlphabetPart.Letters) LettersPage(unit) else LetterGame(unit) }
+        }
+    }
+}
+
+@Composable
+private fun LettersPage(unit: AlphabetUnit) {
+    val arabic = LocalScript.current.arabic
     val store = LocalCourseStore.current
     val scope = rememberCoroutineScope()
     var selected by remember(unit.id) { mutableStateOf<Letter?>(null) }
@@ -613,7 +641,7 @@ fun AlphabetScreen(unit: AlphabetUnit) {
     fun step(by: Int) = pick(all[at?.let { (it + by + all.size) % all.size } ?: 0])
 
     @Composable
-    fun Grid(letters: List<Letter>) {
+    fun Grid(letters: List<Letter>) = CourseDirection {
         CardGrid(minimum = 70.dp, spacing = 8.dp, count = letters.size) { k ->
             val letter = letters[k]
             val on = selected == letter
@@ -632,22 +660,20 @@ fun AlphabetScreen(unit: AlphabetUnit) {
                     .semantics { this.selected = on },
             ) {
                 Text(letter.l, style = badge(26.sp), fontWeight = FontWeight.Black, color = if (letter.special == true) Theme.accent else Theme.ink)
-                Text(markedLetter(letter.w, letter.l, Theme.accent), style = Type.caption2, color = Theme.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (arabic) markedArabicLetter(letter.w, letter.l, Theme.accent) else markedLetter(letter.w, letter.l, Theme.accent), style = Type.caption2, color = Theme.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
 
     Column(Modifier.fillMaxSize().paperBackground()) {
-        LetterHero(
-            selected, unit.intro(store.lang),
-            Modifier.pointerInput(unit.id) {
-                var dx = 0f
-                detectHorizontalDragGestures(
-                    onDragStart = { dx = 0f },
-                    onDragEnd = { if (dx < -60f) step(1) else if (dx > 60f) step(-1) },
-                ) { _, amount -> dx += amount }
-            },
-        )
+        val swipe = Modifier.pointerInput(unit.id) {
+            var dx = 0f
+            detectHorizontalDragGestures(
+                onDragStart = { dx = 0f },
+                onDragEnd = { if (dx < -60f) step(1) else if (dx > 60f) step(-1) },
+            ) { _, amount -> dx += amount }
+        }
+        if (arabic) ArabicLetterHero(selected, unit.intro(store.lang), swipe) else LetterHero(selected, unit.intro(store.lang), swipe)
         Column(
             Modifier.weight(1f)
                 .onGloballyPositioned { gridTop = it.positionInRoot().y; gridHeight = it.size.height }
@@ -656,7 +682,8 @@ fun AlphabetScreen(unit: AlphabetUnit) {
         ) {
             Grid(unit.letters)
             if (unit.pairs.isNotEmpty()) {
-                BlockTitle(T("Letters that go together"), "link")
+                BlockTitle(if (arabic) T("alpha.pairs") else T("Letters that go together"), "link")
+                if (arabic) Text(T("alpha.pairsLede"), style = Type.subheadline, color = Theme.inkSoft)
                 Grid(unit.pairs)
             }
         }

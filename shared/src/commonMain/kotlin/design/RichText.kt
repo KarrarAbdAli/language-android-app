@@ -8,7 +8,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +35,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.karrarabdali.languages.data.LocalCourseStore
+import com.karrarabdali.languages.models.Arabic
 import com.karrarabdali.languages.models.Markup
 import com.karrarabdali.languages.models.TextRange
 import com.karrarabdali.languages.models.TextToken
@@ -59,20 +59,34 @@ fun RichText(
     )
 }
 
-/// The marked text as styled text: each coloured run in its role's colour and bold.
+/// The marked text as styled text: each coloured run in its role's colour and bold. An Arabic ending keeps its
+/// weight and gets a line under it instead (`ending`), and stays joined to its word.
 @Composable
 fun richText(text: String, gap: String? = null): AnnotatedString {
     val store = LocalCourseStore.current
     val accent = Theme.accent
     val inkSoft = Theme.inkSoft
-    val colours = Markup.runs(text).map { run -> run.role?.let { key -> if (key.isEmpty()) accent else store.role(key)?.composeColor ?: accent } }
+    val script = LocalScript.current
+    val runs = Markup.runs(if (script.arabic) Arabic.joined(text) else text)
+    val colours = runs.map { run -> run.role?.let { key -> if (key.isEmpty()) accent else store.role(key)?.composeColor ?: accent } }
     return buildAnnotatedString {
-        for ((run, colour) in Markup.runs(text).zip(colours)) {
+        for ((run, colour) in runs.zip(colours)) {
             val parts = run.text.split("___")
             parts.forEachIndexed { i, part ->
-                val piece = Learner.fill(part)
-                if (colour != null) withStyle(SpanStyle(color = colour, fontWeight = FontWeight.Bold)) { append(piece) } else append(piece)
+                val piece = Learner.show(part)
+                when {
+                    colour == null -> append(piece)
+                    script.arabic && Arabic.has(piece) -> ending(piece, colour, run.role?.let(store::role)?.family, script)
+                    else -> withStyle(SpanStyle(color = colour, fontWeight = FontWeight.Bold)) { append(piece) }
+                }
                 if (i < parts.size - 1) {
+                    if (script.arabic && gap != null && Arabic.has(gap)) {
+                        // the word that fills an Arabic gap: a line under it, as under an ending
+                        append(gap.takeWhile { it == ' ' })
+                        ending(gap.trim(), accent, "case", script)
+                        append(gap.takeLastWhile { it == ' ' })
+                        return@forEachIndexed
+                    }
                     // An empty gap is a line of underscores: an underline under spaces is not
                     // drawn at the start or end of a line. A filled gap underlines its word.
                     val style = if (gap == null) SpanStyle(color = inkSoft, fontWeight = FontWeight.Bold)
@@ -90,6 +104,9 @@ object Learner {
         get() = Settings().getString("name", "").trim().ifEmpty { "Ty" }
 
     fun fill(text: String): String = text.replace("@name", name)
+
+    /// The same for a text on screen: a name in Latin letters keeps to itself inside an Arabic line.
+    fun show(text: String): String = if (Arabic.has(text)) text.replace("@name", "\u2068$name\u2069") else fill(text)
 }
 
 /// A text read aloud by a `ReadAlong` player. Every word can be tapped. The tapped word gets a
@@ -138,7 +155,8 @@ fun ReadAlongText(
     val fill = tone.copy(alpha = if (speaking) 0.16f else 0f)
     Text(
         annotated,
-        style = style.copy(lineHeight = style.fontSize * 1.45f),
+        // Arabic needs taller lines for its signs
+        style = style.copy(lineHeight = style.fontSize * if (LocalScript.current.arabic && Arabic.has(text)) 1.9f else 1.45f),
         color = color,
         onTextLayout = { layout = it },
         modifier = modifier
@@ -167,9 +185,15 @@ fun ReadAlongText(
 /// The box of a word in laid-out text: from its first letter to its last, on the line it starts on.
 private fun wordBox(layout: TextLayoutResult, token: TextToken): Rect? {
     if (token.text.isEmpty() || token.end > layout.layoutInput.text.length) return null
+    val line = layout.getLineForOffset(token.start)
+    if (Arabic.has(token.text)) {
+        // from its leftmost letter to its rightmost: the word runs from the right, and its signs have no width
+        val boxes = (token.start until token.end).filter { layout.getLineForOffset(it) == line }.map(layout::getBoundingBox).filter { it.width > 0f }
+        if (boxes.isEmpty()) return null
+        return Rect(boxes.minOf { it.left }, layout.getLineTop(line), boxes.maxOf { it.right }, layout.getLineBottom(line) - 3)
+    }
     val a = layout.getBoundingBox(token.start)
     val b = layout.getBoundingBox(token.end - 1)
-    val line = layout.getLineForOffset(token.start)
     val top = layout.getLineTop(line)
     val bottom = layout.getLineBottom(line)
     val right = if (layout.getLineForOffset(token.end - 1) == line) b.right else layout.getLineRight(line)
@@ -192,11 +216,16 @@ fun readAlongStretch(span: TextRange?, tokens: List<TextToken>): TextRange? {
 fun ColouredText(text: String, colours: TextColours, style: TextStyle = Type.body, color: Color = Theme.ink, modifier: Modifier = Modifier) {
     val store = LocalCourseStore.current
     val pieces = LiveColour.pieces(text, colours).pieces
+    val script = LocalScript.current
     val roles = pieces.mapNotNull { it.job }.distinct().associateWith { store.role(it)?.composeColor }
     val annotated = buildAnnotatedString {
         for (piece in pieces) {
             val c = piece.job?.let { roles[it] }
-            if (c != null) withStyle(SpanStyle(color = c, fontWeight = FontWeight.Bold)) { append(piece.text) } else append(piece.text)
+            when {
+                c == null -> append(piece.text)
+                script.arabic && Arabic.has(piece.text) -> ending(piece.text, c, null, script)
+                else -> withStyle(SpanStyle(color = c, fontWeight = FontWeight.Bold)) { append(piece.text) }
+            }
         }
     }
     Text(annotated, style = style, color = color, modifier = modifier)
@@ -221,7 +250,7 @@ fun ColourKey(text: String, colours: TextColours) {
             ) {
                 if (role.symbol != null) GenderMark(key, size = 13.dp)
                 else Box(Modifier.size(11.dp).background(c, RoundedCornerShape(3.dp)))
-                Text(role.name(store.lang), style = Type.caption, fontWeight = FontWeight.Bold, color = c)
+                Text(role.nameIn(store.code)(store.lang), style = Type.caption, fontWeight = FontWeight.Bold, color = c)
             }
         }
     }

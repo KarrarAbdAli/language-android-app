@@ -13,7 +13,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -125,6 +124,15 @@ fun SettingsSheet(onClose: () -> Unit) {
                 )
             }
         }
+        // the vowel marks and the Latin letters of the Arabic course
+        if (store.course?.marks == true) {
+            FormSection(T("script.title") + " · " + T("script.marks"), footer = T("script.marksNote")) {
+                Box(Modifier.padding(10.dp)) { SegmentBar(T("script.marks"), scriptChoices, ScriptChoice.marks, { ScriptChoice.marks = it }, ::scriptLabel) }
+            }
+            FormSection(T("script.title") + " · " + T("script.rom"), footer = T("script.romNote")) {
+                Box(Modifier.padding(10.dp)) { SegmentBar(T("script.rom"), scriptChoices, ScriptChoice.rom, { ScriptChoice.rom = it }, ::scriptLabel) }
+            }
+        }
         FormSection {
             Text(
                 T("Reset my progress"), style = Type.body, color = Theme.bad,
@@ -151,6 +159,14 @@ fun SettingsSheet(onClose: () -> Unit) {
     }
     if (server) ServerSheet { server = false }
     picker?.let { step -> LanguagePicker(start = step) { picker = null } }
+}
+
+private val scriptChoices = listOf("auto", "on", "off")
+
+private fun scriptLabel(choice: String): String = when (choice) {
+    "on" -> T("script.on")
+    "off" -> T("script.off")
+    else -> T("script.auto")
 }
 
 /// A row that opens the language screen at one step: "Learning   🇵🇱 Polski  >".

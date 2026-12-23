@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.karrarabdali.languages.design.Learner
+import com.karrarabdali.languages.models.Arabic
 import com.karrarabdali.languages.models.Markup
 import com.karrarabdali.languages.models.Recordings
 import com.karrarabdali.languages.models.TextRange
@@ -260,9 +261,11 @@ object Speaker {
 
     private fun start(text: String, voice: String, pitch: Double) {
         val mine = turn
+        // Arabic: the last short vowel before a pause is not said; the words are still found in the text on screen
+        val spoken = if (voice.startsWith("ar")) Arabic.pausal(text) else null
         VoiceOut.speak(
-            text, voice, rate = 0.92 * Speed.current.rawValue, pitch = pitch.coerceIn(0.5, 2.0),
-            onRange = { if (mine == turn) onWord?.invoke(it) },
+            spoken?.text ?: text, voice, rate = 0.92 * Speed.current.rawValue, pitch = pitch.coerceIn(0.5, 2.0),
+            onRange = { if (mine == turn) onWord?.invoke(spoken?.shown(it) ?: it) },
             done = { said ->
                 if (mine == turn) {
                     onWord = null

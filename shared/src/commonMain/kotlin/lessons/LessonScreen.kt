@@ -19,7 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,13 +66,13 @@ fun LessonScreen(link: LessonLink) {
         ScreenBar(link.title)
         Box(Modifier.weight(1f)) {
             AsyncContent(link.id, load = { store.lesson(link.id) }) { lesson ->
-                when (lesson) {
+                CourseScript(lesson.level) { when (lesson) {
                     is ListeningLesson -> ListeningScreen(lesson)
                     is ReadingLesson -> ReadingScreen(lesson)
                     is SpeakingLesson -> SpeakingScreen(lesson)
                     is WritingLesson -> WritingScreen(lesson)
                     is GrammarLesson -> GrammarScreen(lesson)
-                }
+                } }
             }
         }
     }
@@ -101,6 +100,7 @@ fun GlossList(words: List<Gloss>) {
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     RichText(word.w, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold), color = Theme.ink)
+                    Rom(word.rom)
                     Text(word.t(store.lang), style = Type.subheadline, color = Theme.inkSoft)
                 }
                 SpeakButton(word.w, size = 34.dp)
@@ -221,6 +221,7 @@ fun ListeningScreen(lesson: ListeningLesson) {
         },
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            ScriptChips()
             when (step) {
                 LessonStep.Questions -> QuizView(quiz, context, lesson.level.tone) { progress.finishLesson(lesson.id, it) }
                 LessonStep.Dictation -> DictationView(lesson.dictation.mapNotNull { lines.getOrNull(it) }, lesson.voices, lesson.cast)
@@ -280,13 +281,16 @@ fun DictationView(lines: List<StoryLine>, pitch: Map<String, Double>, cast: Map<
                     }
                     Spacer(Modifier.weight(1f))
                     if (i in checked) {
-                        val ok = Answers.same(typed[i] ?: "", line.text)
+                        val ok = Answers.same(typed[i] ?: "", line.text) || Answers.near(typed[i] ?: "", line.text)
                         Icon(symbol(if (ok) "checkmark.circle.fill" else "xmark.circle.fill"), null, tint = if (ok) Theme.good else Theme.bad, modifier = Modifier.size(26.dp))
                     }
                 }
                 AnswerField(typed[i] ?: "", { typed[i] = it }, T("Write here"), singleLine = false)
                 if (i in checked) {
-                    RichText(line.text, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold), color = Theme.good)
+                    RichText(line.text, Modifier.courseBlock(), style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold), color = Theme.good)
+                } else if (LocalScript.current.arabic) {
+                    LetterRow { typed[i] = (typed[i] ?: "") + it }
+                    PrimaryButton(T("Check"), enabled = !(typed[i] ?: "").isEmpty()) { checked.add(i) }
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(Modifier.weight(1f).horizontalScroll(rememberScrollState())) { LetterKeys({ typed[i] = (typed[i] ?: "") + it }) }
@@ -364,6 +368,7 @@ fun ReadingScreen(lesson: ReadingLesson) {
             },
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                ScriptChips()
                 when (step) {
                     LessonStep.Questions -> QuizView(quiz, tone = lesson.level.tone) { progress.finishLesson(lesson.id, it) }
                     LessonStep.Words -> GlossList(lesson.words)
@@ -407,7 +412,7 @@ fun ReadingScreen(lesson: ReadingLesson) {
                 PlayerBar(player, playerTitle, playerSubtitle, tone = lesson.level.tone) {
                     Box(Modifier.animateContentSize()) {
                         marked?.let { m ->
-                            WordGloss(m.word, lexicon?.gloss?.get(m.word.lowercase())?.invoke(store.lang)) { marked = null }
+                            WordGloss(m.word, lexicon?.meaning(m.word)?.invoke(store.lang)) { marked = null }
                         }
                     }
                 }
@@ -444,7 +449,8 @@ fun WordGloss(word: String, meaning: String?, close: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(word, style = display(20.sp), color = Theme.ink)
+                // a tapped word always shows its vowel marks
+                AllMarks { Text(word, style = display(20.sp), color = Theme.ink) }
                 Text(meaning ?: T("No meaning for this form yet"), style = Type.subheadline, color = if (meaning == null) Theme.inkSoft else Theme.ink)
             }
             SpeakButton(word, size = 36.dp)
@@ -510,6 +516,8 @@ fun ReadingBlocks(
             marked = if (marked?.block == index) marked.start else null,
             cursor = if (here) player.offset else null, span = if (here) player.word else null,
             speaking = player.isPlaying, tone = tone,
+            // Arabic starts on the right of the page; in a bubble or on a sign it stays as wide as its words
+            modifier = if (block.k == "msg" || block.k == "sign") Modifier else Modifier.courseBlock(),
         ) { tap(index, it) }
     }
 
@@ -558,7 +566,7 @@ fun ReadingBlocks(
                     meaning?.let { Text(it, style = Type.footnote, color = Theme.inkSoft) }
                 }
             }
-            else -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+            else -> DirectionOf(block.text) { Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
                 if (block.pic != null && block.story == null) {
                     smallPic(block, 64.dp)
                 } else if (block.k == "item") {
@@ -566,10 +574,10 @@ fun ReadingBlocks(
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     words(block, index)
-                    meaning?.let { Text(it, style = Type.footnote, color = Theme.inkSoft) }
+                    meaning?.let { Text(it, Modifier.courseBlock(), style = Type.footnote, color = Theme.inkSoft) }
                 }
                 block.price?.let { Text(it, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Theme.ink) }
-            }
+            } }
         }
     }
 
@@ -586,7 +594,7 @@ fun ReadingBlocks(
         }
     }
     if (paper != null) {
-        Newspaper(paper, lesson.blocks, requesters, translations) { block, i -> words(block, i) }
+        CourseDirection { Newspaper(paper, lesson.blocks, requesters, translations) { block, i -> words(block, i) } }
         return
     }
     when (lesson.format) {
@@ -664,7 +672,7 @@ private fun Newspaper(
             // a long name ("El Pobrecito Hablador") gets smaller letters, never a second line
             BasicText(
                 paper.name,
-                style = TextStyle(fontWeight = FontWeight.Bold, fontFamily = serif, color = Press.ink, textAlign = TextAlign.Center),
+                style = TextStyle(fontWeight = FontWeight.Bold, fontFamily = serif, color = Press.ink).let { if (Arabic.has(paper.name)) courseField(it) else it }.copy(textAlign = TextAlign.Center),
                 maxLines = 1,
                 softWrap = false,
                 autoSize = TextAutoSize.StepBased(minFontSize = 16.sp, maxFontSize = 32.sp, stepSize = 0.5.sp),

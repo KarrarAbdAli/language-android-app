@@ -15,7 +15,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
@@ -65,7 +64,7 @@ fun ExamScreen(entry: ExamEntry) {
     Column(Modifier.fillMaxSize()) {
         ScreenBar(entry.title(store.lang))
         Box(Modifier.weight(1f)) {
-            AsyncContent(entry.id, load = { store.exam(entry.id) }) { exam -> ExamBody(exam) }
+            AsyncContent(entry.id, load = { store.exam(entry.id) }) { exam -> CourseScript(exam.level) { ExamBody(exam) } }
         }
     }
 }
@@ -177,7 +176,7 @@ fun ExamBody(exam: Exam) {
                 val key = "$p-${group.n}.${item.n}"
                 val mine = letters[key]
                 if (item.model == null || mine == null || mine.isBlank()) null
-                else OwnAnswer(key, "${prt.name(store.lang)} · ${group.title} ${item.number}", item)
+                else OwnAnswer(key, "${prt.name(store.lang)} · ${Arabic.apart(group.title)} ${item.number}", item)
             }
         }
     }
@@ -314,6 +313,7 @@ fun ExamBody(exam: Exam) {
                 Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(16.dp).navigationBarsPadding(),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                ScriptChips()
                 when {
                     part < 0 -> Overview(exam, onceOn, { onceOn = it }) {
                         answers.clear()
@@ -496,7 +496,7 @@ private fun PartView(
     // the part's official recording and its lead come first, as printed (TestDaF speaking: the
     // master tape reads each task and times it)
     p.audio?.let { OfficialAudio(listOfNotNull(p.copy?.let(store::asset), it)) }
-    p.lead?.let { Text(it, style = Type.footnote, fontWeight = FontWeight.Black, color = Theme.ink) }
+    p.lead?.let { Text(it, Modifier.courseBlock(), style = Type.footnote, fontWeight = FontWeight.Black, color = Theme.ink) }
     p.tasks?.forEachIndexed { t, task ->
         ExamTaskView(task, t + 1, answers["$index-$t"]) { answers["$index-$t"] = it }
     }
@@ -514,7 +514,7 @@ private fun PartView(
         }
     }
     p.cards?.forEachIndexed { c, card ->
-        card.head?.let { Text(it, style = display(21.sp, FontWeight.Bold), color = Theme.ink, modifier = Modifier.padding(top = 8.dp).semantics { heading() }) }
+        card.head?.let { Text(it, style = display(21.sp, FontWeight.Bold), color = Theme.ink, modifier = Modifier.courseBlock().padding(top = 8.dp).semantics { heading() }) }
         SpeakingCard(
             card, c + 1, card.seconds ?: p.seconds ?: 60, whole = exam.official,
             listen = listen, examiner = p.examiner, file = if (listen == null) null else clip(c),
@@ -766,14 +766,14 @@ private fun ExamResult(
                         Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             for (group in recorded) {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(group.label ?: group.title, style = Type.subheadline, fontWeight = FontWeight.Bold, color = Theme.ink)
+                                    Text(group.label ?: group.title, Modifier.courseBlock(), style = Type.subheadline, fontWeight = FontWeight.Bold, color = Theme.ink)
                                     for (line in (group.script ?: emptyList()).filter { it.say != null }) {
                                         Text(
                                             buildAnnotatedString {
                                                 withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("${line.who ?: ""}: ") }
                                                 append(line.say ?: "")
                                             },
-                                            style = Type.footnote, color = Theme.ink,
+                                            Modifier.courseBlock(), style = Type.footnote, color = Theme.ink,
                                         )
                                     }
                                 }
@@ -825,7 +825,7 @@ fun ExamClock(minutes: Int, started: TimeMark) {
 @Composable
 fun ExamTaskView(task: ExamTask, number: Int, chosen: Int?, choose: (Int) -> Unit) {
     val store = LocalCourseStore.current
-    Column(Modifier.fillMaxWidth().card(padding = 14.dp, radius = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    DirectionOf(Markup.plain(task.q)) { Column(Modifier.fillMaxWidth().card(padding = 14.dp, radius = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("$number", style = badge(15.sp), color = Theme.inkSoft, modifier = Modifier.width(22.dp))
             RichText(task.q, style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold))
@@ -845,7 +845,7 @@ fun ExamTaskView(task: ExamTask, number: Int, chosen: Int?, choose: (Int) -> Uni
                 RichText(option, Modifier.weight(1f))
             }
         }
-    }
+    } }
 }
 
 /// A text box for the learner's writing, on paper like the iOS TextEditor.
@@ -854,7 +854,7 @@ fun WritingBox(text: String, onChange: (String) -> Unit, minHeight: Dp = 140.dp,
     val shape = RoundedCornerShape(12.dp)
     BasicTextField(
         text, onChange,
-        textStyle = TextStyle(fontSize = 17.sp, color = Theme.ink),
+        textStyle = courseField(TextStyle(fontSize = 17.sp, color = Theme.ink)),
         cursorBrush = SolidColor(Theme.accent),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, autoCorrectEnabled = false),
         modifier = Modifier.fillMaxWidth().heightIn(min = minHeight).clip(shape).background(Theme.paper)
@@ -871,7 +871,7 @@ fun ExamWriting(key: String, prompt: String, model: String?, words: WordRange?, 
     val text = texts[key] ?: ""
     val count = text.split(Regex("\\s+")).count { it.isNotEmpty() }
     Column(Modifier.fillMaxWidth().card(padding = 14.dp, radius = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (prompt.isNotEmpty()) RichText(prompt, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold))
+        if (prompt.isNotEmpty()) RichText(prompt, Modifier.courseBlock(), style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold))
         WritingBox(text, { texts[key] = it })
         if (words != null && words.aim > 0) {
             Text(
@@ -968,11 +968,11 @@ fun SpeakingCard(
         } else if (img != null) {
             PaintingView(img, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp)))
         }
-        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        DirectionOf(Markup.plain(card.q)) { Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("$number", style = badge(15.sp), color = Theme.inkSoft)
             RichText(card.q, Modifier.weight(1f), style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold))
             if (listen == null) SpeakButton(card.q, size = 32.dp, onlyRecorded = true)
-        }
+        } }
         if (listen != null) {
             val say = card.say
             if (say != null) {
@@ -987,11 +987,11 @@ fun SpeakingCard(
         }
         card.text?.let { Box(Modifier.fillMaxWidth().background(Theme.paper, RoundedCornerShape(12.dp)).padding(12.dp)) { Paragraphs(it) } }
         card.docs?.forEach { ExamDocView(it) }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        CourseDirection { FlowRow(Modifier.courseBlock(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             for (phrase in card.help) {
                 RichText(phrase, Modifier.clip(CircleShape).background(Theme.tintViolet).padding(horizontal = 10.dp, vertical = 5.dp), style = Type.footnote)
             }
-        }
+        } }
         val start = started
         val prepStart = preparing
         val prep = card.prep
@@ -1060,7 +1060,7 @@ fun ExamDocView(doc: ExamDoc) {
         Modifier.fillMaxWidth().clip(shape).background(Theme.paper).border(1.dp, Theme.hair, shape).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(doc.title, style = Type.headline, color = Theme.ink)
+        Text(doc.title, Modifier.courseBlock(), style = Type.headline, color = Theme.ink)
         doc.text?.let { Paragraphs(it) }
         doc.imgs?.forEachIndexed { i, img ->
             FitImage(img, 520.dp, 420.dp, label = T("Picture {k} printed with the document", mapOf("k" to i + 1)))

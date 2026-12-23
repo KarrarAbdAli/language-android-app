@@ -16,7 +16,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -170,7 +169,8 @@ fun StoryCard(
     }
 }
 
-/// One line in a `StoryCard`: the speaker's badge and name, the line, and its translation if shown.
+/// One line in a `StoryCard`: the speaker's badge and name, the line, and its translation if shown. An Arabic
+/// line stands on the right, with how it sounds and what it means under it, or beside it on a wide screen.
 @Composable
 fun StoryLineRow(
     line: StoryLine,
@@ -187,19 +187,37 @@ fun StoryLineRow(
 ) {
     val store = LocalCourseStore.current
     val fill by animateColorAsState(if (current) tone.copy(alpha = 0.1f) else tone.copy(alpha = 0f))
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxWidth().background(fill, RoundedCornerShape(14.dp)).padding(10.dp),
-    ) {
-        Box(Modifier.padding(top = 1.dp)) { SpeakerBadge(look, size = 28.dp) }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(line.who, style = Type.caption, fontWeight = FontWeight.Bold, color = look.color)
-            ReadAlongText(
-                Speaker.spoken(line.text), style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold),
-                marked = marked, cursor = cursor, span = span, speaking = speaking, tone = tone,
-            ) { if (enabled) tap(it) }
-            AnimatedVisibility(translation, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-                Text(line.t(store.lang), style = Type.callout, color = Theme.inkSoft)
+    val fromRight = LocalScript.current.arabic
+    val words: @Composable () -> Unit = {
+        Text(line.who, style = Type.caption, fontWeight = FontWeight.Bold, color = look.color)
+        ReadAlongText(
+            Speaker.spoken(line.text), style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold),
+            marked = marked, cursor = cursor, span = span, speaking = speaking, tone = tone,
+            modifier = if (fromRight) Modifier.fillMaxWidth() else Modifier,
+        ) { if (enabled) tap(it) }
+    }
+    val meaning: @Composable () -> Unit = {
+        AnimatedVisibility(translation, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+            Text(line.t(store.lang), style = Type.callout, color = Theme.inkSoft, modifier = if (fromRight) Modifier.fillMaxWidth() else Modifier)
+        }
+    }
+    val row = Modifier.fillMaxWidth().background(fill, RoundedCornerShape(14.dp)).padding(10.dp)
+    CourseDirection {
+        BoxWithConstraints {
+            val beside = fromRight && maxWidth >= 640.dp
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = row) {
+                Box(Modifier.padding(top = 1.dp)) { SpeakerBadge(look, size = 28.dp) }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    words()
+                    if (!beside) {
+                        Rom(line.rom, Modifier.fillMaxWidth(), size = 15.sp)
+                        meaning()
+                    }
+                }
+                if (beside) Column(Modifier.weight(1f).padding(top = 18.dp, end = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Rom(line.rom, Modifier.fillMaxWidth(), size = 15.sp)
+                    meaning()
+                }
             }
         }
     }
@@ -237,7 +255,7 @@ fun StoryTranscript(
                 Spacer(Modifier.height(4.dp))
                 lines.forEachIndexed { i, line ->
                     val hint = T("Hear this line")
-                    Row(
+                    CourseDirection { Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -249,9 +267,10 @@ fun StoryTranscript(
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(line.who, style = Type.caption, fontWeight = FontWeight.Bold, color = cast[line.who].color)
                             RichText(line.text, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold), color = Theme.ink)
-                            if (translation) Text(line.t(store.lang), style = Type.subheadline, color = Theme.inkSoft)
+                            Rom(line.rom, Modifier.fillMaxWidth())
+                            if (translation) Text(line.t(store.lang), style = Type.subheadline, color = Theme.inkSoft, modifier = if (LocalScript.current.arabic) Modifier.fillMaxWidth() else Modifier)
                         }
-                    }
+                    } }
                 }
                 Spacer(Modifier.height(4.dp))
             }

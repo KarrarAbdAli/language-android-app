@@ -7,7 +7,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -380,7 +379,7 @@ fun GenderMark(key: String, size: Dp = 16.dp) {
     val role = store.role(key) ?: return
     val vector = role.symbol?.let { Assets.symbol(it) } ?: return
     Icon(
-        vector, role.name(store.lang), tint = role.composeColor,
+        vector, role.nameIn(store.code)(store.lang), tint = role.composeColor,
         modifier = Modifier.size(size),
     )
 }

@@ -7,9 +7,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -17,7 +15,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,9 +36,10 @@ import com.karrarabdali.languages.data.LocalCourseStore
 import com.karrarabdali.languages.data.LocalProgressStore
 import com.karrarabdali.languages.data.T
 import com.karrarabdali.languages.design.*
+import com.karrarabdali.languages.models.Arabic
 import com.karrarabdali.languages.models.Markup
 import com.karrarabdali.languages.models.SceneUnit
-import com.karrarabdali.languages.quiz.LetterKeys
+import com.karrarabdali.languages.quiz.LetterRow
 import com.karrarabdali.languages.quiz.OptionButton
 import com.karrarabdali.languages.quiz.OptionState
 
@@ -176,7 +174,9 @@ fun GamePanel(scene: SceneUnit, game: SceneGame, rounds: WordRounds, shown: Bool
         Row(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().height(96.dp).background(Theme.card).padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxWidth().background(Theme.card)
+                .then(if (LocalScript.current.arabic) Modifier.heightIn(min = 126.dp).padding(vertical = 8.dp) else Modifier.height(96.dp))
+                .padding(horizontal = 16.dp),
         ) {
             val t = rounds.target
             if (t != null) {
@@ -196,6 +196,7 @@ fun GamePanel(scene: SceneUnit, game: SceneGame, rounds: WordRounds, shown: Bool
                             RichText(item.w, style = display(22.sp), color = Theme.ink, maxLines = 1)
                             item.g?.let { GenderMark(it.rawValue, 16.dp) }
                         }
+                        if (answered) Rom(item.rom)
                         if (answered) Text(item.t(store.lang), style = Type.subheadline, color = Theme.inkSoft, maxLines = 1)
                     } else if (game == SceneGame.Find) {
                         Text(
@@ -326,7 +327,7 @@ fun SpellItBox(scene: SceneUnit, rounds: WordRounds, check: (String) -> Unit) {
                 readOnly = !open,
                 singleLine = true,
                 placeholder = { Text(T("Type the {lang} word"), color = Theme.inkSoft) },
-                textStyle = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Theme.ink),
+                textStyle = courseField(TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Theme.ink)),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { submit() }),
                 shape = RoundedCornerShape(14.dp),
@@ -339,14 +340,13 @@ fun SpellItBox(scene: SceneUnit, rounds: WordRounds, check: (String) -> Unit) {
             )
             PrimaryButton(T("Check"), Modifier.width(110.dp), enabled = open && text.isNotBlank(), onClick = { submit() })
         }
-        Box(Modifier.horizontalScroll(rememberScrollState())) {
-            LetterKeys(onLetter = { if (open) text += it })
-        }
+        LetterRow { if (open) text += it }
         val t = rounds.target
         if (open && t != null) {
             if (hint) {
                 val item = scene.items[t]
-                val word = Markup.plain(item.w)
+                // the letters to type: an Arabic word without its vowel marks
+                val word = Arabic.bare(Markup.plain(item.w))
                 Text(
                     T("It means \"{tr}\". It starts with {first} and has {n} letters.", mapOf("tr" to item.t(store.lang), "first" to word.take(1).uppercase()), n = word.length),
                     style = Type.subheadline, color = Theme.inkSoft,
@@ -362,9 +362,10 @@ fun SpellItBox(scene: SceneUnit, rounds: WordRounds, check: (String) -> Unit) {
     }
 }
 
-/// Without the Polish special letters, for an "almost right" answer: ą→a, ł→l and so on.
+/// Without the Polish special letters, for an "almost right" answer: ą→a, ł→l and so on. Arabic: without vowel
+/// marks, and any alif for أ إ آ, ه for ة, ي for ى.
 val String.withoutSpecialLetters: String
-    get() = map { plainLetters[it] ?: it }.joinToString("")
+    get() = (if (Arabic.has(this)) Arabic.plainLetters(this) else this).map { plainLetters[it] ?: it }.joinToString("")
 
 private val plainLetters: Map<Char, Char> = buildMap {
     val from = "łŁąćęńóśźżĄĆĘŃÓŚŹŻáàâäãåçčďéèêëěíìîïňñòôöõřšťúùûüůýÿžÁÀÂÄÃÅÇČĎÉÈÊËĚÍÌÎÏŇÑÒÔÖÕŘŠŤÚÙÛÜŮÝŽ"

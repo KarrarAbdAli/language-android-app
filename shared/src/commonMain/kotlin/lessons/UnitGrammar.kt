@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -127,7 +126,7 @@ fun GrammarStage(scene: SceneUnit, modifier: Modifier = Modifier) {
 
 /// The scene word an example names ("To jest fontanna." names fontanna), to point at it.
 fun SceneUnit.item(text: String): SceneItem? {
-    val words = " " + text.lowercase().split(Regex("[^\\p{L}]+")).filter { it.isNotEmpty() }.joinToString(" ") + " "
+    val words = " " + text.lowercase().split(Regex("[^\\p{L}\\p{M}]+")).filter { it.isNotEmpty() }.joinToString(" ") + " "
     return items.sortedByDescending { it.w.length }.firstOrNull { words.contains(" " + it.w.lowercase() + " ") }
 }
 
@@ -170,6 +169,7 @@ fun UnitGrammarView(scene: SceneUnit) {
             "a-an" -> ArticleLab.questions(scene)
             "el-la" -> ElLaLab.questions(scene)
             "le-la" -> LeLaLab.questions(scene)
+            "hadha" -> HadhaLab.questions(scene, store.course?.art)
             else -> WhatIsLab.questions(scene)
         }
         quiz = QuizModel(questions)
@@ -196,6 +196,7 @@ fun UnitGrammarView(scene: SceneUnit) {
                 "a-an" -> ArticleLab(scene, ::practice)
                 "el-la" -> ElLaLab(scene, ::practice)
                 "le-la" -> LeLaLab(scene, ::practice)
+                "hadha" -> HadhaLab(scene, store.course?.art, ::practice)
                 else -> WhatIsLab(scene, ::practice)
             }
         }

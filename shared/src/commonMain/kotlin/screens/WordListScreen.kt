@@ -13,7 +13,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,7 +43,7 @@ fun WordListScreen(entry: WordListEntry) {
         ScreenBar(entry.title)
         Box(Modifier.weight(1f)) {
             AsyncContent(entry.id, load = { store.wordList(entry.id) }) { list ->
-                WordListBody(list)
+                CourseScript(list.level) { WordListBody(list) }
             }
         }
     }
@@ -74,6 +73,7 @@ fun WordListBody(list: WordList) {
     DisposableEffect(Unit) { onDispose { Speaker.stop() } }
 
     Column(Modifier.fillMaxSize().paperBackground()) {
+        ScriptChips(Modifier.padding(horizontal = 16.dp).padding(top = 4.dp))
         SearchField(query, { query = it }, T("wl.find"), Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         if (list.groups.size > 1 && !searching) {
             Row(
@@ -150,7 +150,7 @@ fun SearchField(text: String, onChange: (String) -> Unit, prompt: String, modifi
             if (text.isEmpty()) Text(prompt, style = Type.body, color = Theme.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
             BasicTextField(
                 text, onChange, singleLine = true,
-                textStyle = Type.body.copy(color = Theme.ink),
+                textStyle = Type.body.copy(color = Theme.ink).let { if (Arabic.has(text)) courseField(it) else it },
                 cursorBrush = SolidColor(Theme.accent),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -194,6 +194,7 @@ fun WordCard(word: Word, selected: Boolean = false, heard: Boolean = false, tap:
                 word.k.gender?.let { GenderMark(it.rawValue, size = 13.dp) }
                 if (word.a != null) ArticleTag(word.a, word.plural == true)
             }
+            Rom(word.rom, size = 13.sp)
             word.f?.let { RichText(it, style = Type.caption, color = Theme.inkSoft, maxLines = 2) }
             Text(word.gloss(store.lang), style = Type.footnote, color = Theme.inkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis)
             word.hint?.only(store.lang)?.let { Box(Modifier.padding(top = 4.dp)) { HintLine(it) } }

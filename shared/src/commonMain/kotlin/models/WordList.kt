@@ -30,6 +30,8 @@ data class Word(
     val w: String,
     val k: WordClass,
     val t: Localized,
+    /// How it sounds in Latin letters, for a course in another alphabet (Arabic: "kitāb").
+    val rom: String? = null,
     /// English: the article said before a noun ("a", "an", "" for none), shown as a tag, never in `w`.
     val a: String? = null,
     /// English: a plural noun (no a or an).

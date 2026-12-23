@@ -12,6 +12,7 @@ import kotlinx.serialization.json.jsonPrimitive
 @Serializable(with = CourseUnitSerializer::class)
 sealed interface CourseUnit {
     val id: String
+    val level: Level
     /// The unit's name in the course language: "Na targu".
     val title: String
 }
@@ -30,7 +31,7 @@ object CourseUnitSerializer : TreeSerializer<CourseUnit>("CourseUnit") {
 data class SceneUnit(
     override val id: String,
     val kind: String,
-    val level: Level,
+    override val level: Level,
     /// Order in the course.
     val n: Int,
     override val title: String,
@@ -38,7 +39,7 @@ data class SceneUnit(
     val img: String,
     val thumb: String,
     val alt: Localized,
-    /// The grammar lab on this scene: gender, whatis or numbers.
+    /// The grammar lab on this scene: gender, whatis, numbers, hadha (Arabic) ...
     val grammar: String,
     val items: List<SceneItem>,
 ) : CourseUnit
@@ -48,6 +49,8 @@ data class SceneUnit(
 data class SceneItem(
     val w: String,
     val t: Localized,
+    /// How it sounds in Latin letters, for a course in another alphabet (Arabic: "kitāb").
+    val rom: String? = null,
     /// English: the article tag ("a", "an", "" for none).
     val a: String? = null,
     /// English: the American word, where it differs; the other country's word after the swap.
@@ -75,7 +78,7 @@ data class SceneItem(
 data class AlphabetUnit(
     override val id: String,
     val kind: String,
-    val level: Level,
+    override val level: Level,
     val n: Int,
     override val title: String,
     val t: Localized,
@@ -92,6 +95,8 @@ data class Letter(
     val w: String,
     val t: Localized,
     val sound: Localized,
+    /// The letter's name in Latin letters (Arabic: "bāʾ").
+    val rom: String? = null,
     /// A letter English does not have.
     val special: Boolean? = null,
     /// The example word's picture, as a word list shows it.

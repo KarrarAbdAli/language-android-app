@@ -13,7 +13,7 @@ data class TextRange(val location: Int, val length: Int) {
     }
 }
 
-/// The sentences of a text, as UTF-16 ranges. A sentence ends after . ! ? and a space, but not after a
+/// The sentences of a text, as UTF-16 ranges. A sentence ends after . ! ? (؟ in Arabic) and a space, but not after a
 /// short form (godz., ul., Dr., z. B.), nor after a number with a full stop that goes on (am 3. Mai,
 /// im 2. Stock). The website splits the same way (learn.js sentences(), tools/content/speech.py), and
 /// records a text sentence by sentence, so each one finds its recording.
@@ -22,7 +22,7 @@ object Sentences {
     // (a text set out with em spaces must split the same way everywhere)
     private const val SP = """[\s\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]"""
     private const val NOT_SP = """[^\s\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]"""
-    private val sentence = Regex("""$NOT_SP[\s\S]*?(?:[.!?]+(?=$SP|$)|$)""")
+    private val sentence = Regex("""$NOT_SP[\s\S]*?(?:[.!?؟]+(?=$SP|$)|$)""")
     private val shortForm = Regex("""(?:^|$SP)(?:godz|ul|np|tel|nr|św|dr|prof|st|str|zi|whg|kü|blk|sof|ca|bzw|hr|fr|mr|mrs|ms|vs|z\.$SP?b|d\.$SP?h|u\.$SP?a)\.$""", RegexOption.IGNORE_CASE)
     private val letter = Regex("""(?:^|$SP)(?:[zdu]|(?:Dr|Prof|Hr|Fr)\.$SP[A-ZÄÖÜ])\.$""")
     private val ordinal = Regex("""(?:^|$SP|\()\d{1,2}\.$""")
@@ -82,7 +82,8 @@ data class TextToken(
             var pieceIsWord = false
             var start = 0
             for ((at, c) in text.withIndex()) {
-                val isWord = c.isLetterOrDigit() || ((c == '-' || c == '\'') && pieceIsWord)
+                // a vowel mark stands on the letter before it: it is part of the word (Arabic)
+                val isWord = c.isLetterOrDigit() || (Arabic.isMark(c) && pieceIsWord) || ((c == '-' || c == '\'') && pieceIsWord)
                 if (piece.isEmpty() || isWord != pieceIsWord || !isWord) {
                     if (piece.isNotEmpty()) out.add(TextToken(piece.toString(), pieceIsWord, start))
                     piece.clear()

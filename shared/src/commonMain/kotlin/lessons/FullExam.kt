@@ -9,7 +9,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
@@ -259,7 +258,7 @@ fun ChunkPicker(chunks: List<String>, answer: String?, setAnswer: (String?) -> U
         setAnswer(if (list.isEmpty()) null else list.joinToString(" ") { chunks[it] })
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    CourseDirection { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -285,7 +284,7 @@ fun ChunkPicker(chunks: List<String>, answer: String?, setAnswer: (String?) -> U
         ) {
             for (j in order) if (j !in chosen) Chip(chunks[j], on = false) { put(chosen + j) }
         }
-    }
+    } }
 }
 
 @Composable
@@ -354,7 +353,7 @@ fun RateUnitView(
     Column(Modifier.fillMaxWidth().card(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val group = unit.group
         Text(
-            group?.let { "${part.name(store.lang)} · ${it.label ?: it.title}" } ?: part.name(store.lang),
+            group?.let { "${part.name(store.lang)} · ${Arabic.apart(it.label ?: it.title)}" } ?: part.name(store.lang),
             style = display(21.sp, FontWeight.Bold), color = Theme.ink, modifier = Modifier.semantics { heading() },
         )
         if (group != null) {
@@ -382,14 +381,14 @@ fun RateUnitView(
         } else {
             (part.cards ?: emptyList()).forEachIndexed { k, card ->
                 Column(Modifier.padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    card.head?.let { Text(it, style = Type.footnote, fontWeight = FontWeight.Black, color = Theme.inkSoft) }
-                    Text(card.say?.let { "${card.q} $it" } ?: card.q, style = Type.subheadline, fontWeight = FontWeight.SemiBold, color = Theme.ink)
+                    card.head?.let { Text(it, Modifier.courseBlock(), style = Type.footnote, fontWeight = FontWeight.Black, color = Theme.inkSoft) }
+                    Text(card.say?.let { "${card.q} $it" } ?: card.q, Modifier.courseBlock(), style = Type.subheadline, fontWeight = FontWeight.SemiBold, color = Theme.ink)
                     val clip = clips[k]
                     if (clip != null) ClipButton(clip, T("Play recording"))
                     else Text(T("xm.noRecording"), style = Type.footnote, color = Theme.inkSoft)
                     card.model?.let { model ->
                         Disclosure(T("Show a model answer"), style = Type.footnote) {
-                            Text(model, style = Type.callout, color = Theme.ink)
+                            Text(model, Modifier.courseBlock(), style = Type.callout, color = Theme.ink)
                         }
                     }
                 }

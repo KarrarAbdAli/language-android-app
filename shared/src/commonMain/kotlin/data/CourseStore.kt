@@ -239,7 +239,11 @@ class CourseStore {
         val ids = (course?.levels ?: emptyList()).flatMap { level -> level.vocabulary.filter { it.open }.map { it.id } }
         for (id in ids) {
             val scene = runCatching { scene(id) }.getOrNull() ?: continue
-            for (item in scene.items) item.g?.let { out[Markup.plain(item.w).lowercase()] = it.rawValue }
+            for (item in scene.items) item.g?.let {
+                val word = Markup.plain(item.w).lowercase()
+                out[word] = it.rawValue
+                if (Arabic.has(word)) out[Arabic.bare(word)] = it.rawValue
+            }
         }
         runCatching { lexicon() }.getOrNull()?.let { lexicon ->
             for ((word, tag) in lexicon.tags) out[word.lowercase()] = tag

@@ -202,15 +202,16 @@ private object MacVoice {
 
     private val voices = mutableMapOf<String, String?>()
 
-    /// The first installed voice for the language, from `say -v ?`: "Zosia   pl_PL   # Witaj…".
+    /// The first installed voice for the language, from `say -v ?`: "Zosia   pl_PL   # Witaj…". When the
+    /// country has none, one of the same language: the Mac's Arabic voice belongs to no country ("ar_001").
     private fun voiceFor(language: String): String? = voices.getOrPut(language) {
         val code = language.replace("-", "_")
-        val line = Regex("""^(.+?)\s+([a-z]{2,3}_[A-Z]{2})\s+#""")
+        val line = Regex("""^(.+?)\s+([a-z]{2,3}_(?:[A-Z]{2}|\d{3}))\s+#""")
         runCatching {
-            ProcessBuilder("say", "-v", "?").start().inputStream.bufferedReader().readLines()
-                .mapNotNull { line.find(it) }
-                .firstOrNull { it.groupValues[2] == code }
-                ?.groupValues?.get(1)?.trim()
+            val all = ProcessBuilder("say", "-v", "?").start().inputStream.bufferedReader().readLines().mapNotNull { line.find(it) }
+            val voice = all.firstOrNull { it.groupValues[2] == code }
+                ?: all.firstOrNull { it.groupValues[2].substringBefore("_") == code.substringBefore("_") }
+            voice?.groupValues?.get(1)?.trim()
         }.getOrNull()
     }
 }

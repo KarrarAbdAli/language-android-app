@@ -21,7 +21,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -268,14 +267,23 @@ fun ChoiceView(q: ChoiceQuestion, context: QuizContext, enabled: Boolean, judge:
     var chosen by remember { mutableStateOf<Int?>(null) }
     val ending = q.ending == true
     // The gap: empty until answered, then the right word (an ending joins the letters before it).
-    val gapText: String? = if (chosen == null) (if (ending) "__" else null) else if (ending) q.options[q.a] else " ${q.options[q.a]} "
+    // An Arabic ending keeps the shape it has in the word: joiners round the gap, ـم instead of -m on its tile.
+    val gapText: String? = if (chosen == null) (if (ending) "__" else null) else if (ending) Arabic.filling(q.s, q.options[q.a]) else if (LocalScript.current.arabic) q.options[q.a] else " ${q.options[q.a]} "
+    val answer = if (ending) Arabic.tile(q.s, q.options[q.a]).removePrefix("-") else q.options[q.a]
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         q.pic?.let { QuestionPicture(it) }
         q.play?.let { ReplayButton(it, context) }
-        q.q?.let { RichText(it, style = questionStyle, color = Theme.ink) }
+        q.q?.let { RichText(it, Modifier.courseBlock(), style = questionStyle, color = Theme.ink) }
         val sentence = q.s
         if (sentence != null) {
-            RichText(sentence, style = questionStyle, color = Theme.ink, gap = gapText)
+            // A gap with no words round it stands where the Arabic word will: on the right
+            val alone = LocalScript.current.arabic && !Arabic.has(sentence)
+            Box(Modifier.courseBlock(), contentAlignment = if (alone) Alignment.TopEnd else Alignment.TopStart) {
+                RichText(
+                    if (ending) Arabic.stems(sentence, q.options[chosen?.let { q.a } ?: 0]) else sentence,
+                    if (alone) Modifier else Modifier.courseBlock(), style = questionStyle, color = Theme.ink, gap = gapText,
+                )
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(q.t(store.lang), style = Type.subheadline, color = Theme.inkSoft, modifier = Modifier.weight(1f))
                 if (chosen != null) SpeakButton(sentence.replace("___", q.options[q.a]), size = 32.dp)
@@ -285,12 +293,14 @@ fun ChoiceView(q: ChoiceQuestion, context: QuizContext, enabled: Boolean, judge:
         }
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             q.options.forEachIndexed { i, option ->
-                OptionButton(optionState(chosen, i, q.a), enabled = enabled, action = {
-                    chosen = i
-                    Speaker.say(q.s?.replace("___", q.options[q.a]) ?: q.options[q.a], store.voice)
-                    judge(i == q.a, q.options[q.a])
-                }) {
-                    RichText(if (ending) "-$option" else option, style = LocalTextStyle.current)
+                DirectionOf(option) {
+                    OptionButton(optionState(chosen, i, q.a), enabled = enabled, action = {
+                        chosen = i
+                        Speaker.say(q.s?.replace("___", q.options[q.a]) ?: q.options[q.a], store.voice)
+                        judge(i == q.a, answer)
+                    }) {
+                        RichText(if (ending) Arabic.tile(q.s, option) else option, style = LocalTextStyle.current)
+                    }
                 }
             }
         }
@@ -301,9 +311,10 @@ fun ChoiceView(q: ChoiceQuestion, context: QuizContext, enabled: Boolean, judge:
 fun TrueFalseView(q: TrueFalseQuestion, context: QuizContext, enabled: Boolean, judge: (Boolean, String?) -> Unit) {
     val store = LocalCourseStore.current
     var chosen by remember { mutableStateOf<Boolean?>(null) }
+    val (yes, no) = if (LocalScript.current.arabic) "صَحِيح" to "خَطَأ" else "Prawda" to "Fałsz"
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         q.play?.let { ReplayButton(it, context) }
-        Row(verticalAlignment = Alignment.Top) {
+        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(if (LocalScript.current.arabic) 10.dp else 0.dp)) {
             RichText(q.q, style = questionStyle, color = Theme.ink, modifier = Modifier.weight(1f))
             SpeakButton(q.q, size = 32.dp, onlyRecorded = true)
         }
@@ -312,10 +323,10 @@ fun TrueFalseView(q: TrueFalseQuestion, context: QuizContext, enabled: Boolean, 
             for (value in listOf(true, false)) {
                 OptionButton(optionState(chosen, value, q.a), enabled = enabled, modifier = Modifier.weight(1f), action = {
                     chosen = value
-                    judge(value == q.a, if (q.a) "Prawda (${T("True")})" else "Fałsz (${T("False")})")
+                    judge(value == q.a, if (q.a) "$yes (${T("True")})" else "$no (${T("False")})")
                 }) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(if (value) "Prawda" else "Fałsz")
+                        Text(if (value) yes else no)
                         Text(if (value) T("True") else T("False"), style = Type.footnote, color = Theme.inkSoft)
                     }
                 }
@@ -345,6 +356,31 @@ fun LetterKeys(onLetter: (String) -> Unit, letters: List<String> = listOf("ą", 
     }
 }
 
+/// The letter keys under a field. Polish: one row that scrolls. Arabic: the whole alphabet, in rows from the right.
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun LetterRow(modifier: Modifier = Modifier, onLetter: (String) -> Unit) {
+    if (!LocalScript.current.arabic) {
+        Box(modifier.horizontalScroll(rememberScrollState())) { LetterKeys(onLetter) }
+        return
+    }
+    val letters = LocalCourseStore.current.course?.letters.orEmpty().map { it.toString() }
+    CourseDirection {
+        FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            for (letter in letters) {
+                val shape = RoundedCornerShape(8.dp)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(width = 36.dp, height = 40.dp).clip(shape).background(Theme.card).border(1.dp, Theme.hair, shape)
+                        .clickable(role = Role.Button) { onLetter(letter) },
+                ) {
+                    Text(letter, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Theme.ink, softWrap = false, modifier = Modifier.wrapContentHeight(unbounded = true))
+                }
+            }
+        }
+    }
+}
+
 /// A text field for a typed answer, in the course's colours.
 @Composable
 fun AnswerField(
@@ -354,6 +390,8 @@ fun AnswerField(
     modifier: Modifier = Modifier,
     singleLine: Boolean = true,
     minLines: Int = 1,
+    /// Words in the course language. The learner's own name is not: it runs as they write it.
+    ofCourse: Boolean = true,
     onDone: () -> Unit = {},
 ) {
     OutlinedTextField(
@@ -362,7 +400,7 @@ fun AnswerField(
         placeholder = { Text(placeholder, color = Theme.inkSoft) },
         singleLine = singleLine,
         minLines = minLines,
-        textStyle = TextStyle(fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Theme.ink),
+        textStyle = TextStyle(fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Theme.ink).let { if (ofCourse) courseField(it) else it },
         keyboardOptions = KeyboardOptions(
             capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
             imeAction = if (singleLine) ImeAction.Done else ImeAction.Default,
@@ -384,20 +422,23 @@ fun GapView(q: GapQuestion, enabled: Boolean, judge: (Boolean, String?) -> Unit)
     val focus = LocalFocusManager.current
     var text by remember { mutableStateOf("") }
     var checked by remember { mutableStateOf(false) }
+    // Arabic with another alif or ه for ة: right, and the exact spelling is shown
+    val near = checked && q.a.none { Answers.same(it, text) } && q.a.any { Answers.near(text, it) }
     fun check() {
         if (checked || text.isBlank()) return
         checked = true
         focus.clearFocus()
-        val ok = q.a.any { Answers.same(it, text) }
+        val ok = q.a.any { Answers.same(it, text) || Answers.near(text, it) }
         Speaker.say(q.s.replace("___", q.a[0]), store.voice)
         judge(ok, q.a[0])
     }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         q.pic?.let { QuestionPicture(it) }
-        RichText(q.s, style = questionStyle, color = Theme.ink, gap = if (checked) q.a[0] else null)
+        RichText(q.s, Modifier.courseBlock(), style = questionStyle, color = Theme.ink, gap = if (checked) q.a[0] else null)
         Text(q.t(store.lang), style = Type.subheadline, color = Theme.inkSoft)
         AnswerField(text, { if (!checked) text = it }, T("Type the missing word"), onDone = ::check)
-        Box(Modifier.horizontalScroll(rememberScrollState())) { LetterKeys({ if (!checked) text += it }) }
+        if (near) RichText(T("ls.near", mapOf("s" to Markup.plain(q.a[0]))), style = Type.subheadline, color = Theme.ink)
+        LetterRow { if (!checked) text += it }
         if (!checked) PrimaryButton(T("Check"), enabled = enabled && text.isNotBlank(), onClick = ::check)
     }
 }
@@ -416,6 +457,8 @@ fun OrderView(q: OrderQuestion, enabled: Boolean, judge: (Boolean, String?) -> U
     val pool = remember { mutableStateListOf<Int>() }
     val placed = remember { mutableStateListOf<Int>() }
     var checked by remember { mutableStateOf(false) }
+    // The tiles are the letters of one word (the Arabic letters lessons).
+    val spell = q.join == true
     // Where a dragged word would land, lit while it is over that place.
     var target by remember { mutableStateOf<Spot?>(null) }
     // Where each tile and the two areas are on screen, to find the place under a dragged word.
@@ -498,15 +541,15 @@ fun OrderView(q: OrderQuestion, enabled: Boolean, judge: (Boolean, String?) -> U
                 .clickable(enabled = !checked, role = Role.Button, onClick = tap)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
-            RichText(q.words[i], style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold), color = Theme.ink)
+            RichText(q.words[i], style = TextStyle(fontSize = if (spell) 24.sp else 18.sp, fontWeight = FontWeight.SemiBold), color = Theme.ink)
         }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text(T("Put the words in order."), style = Type.subheadline, fontWeight = FontWeight.SemiBold, color = Theme.inkSoft)
+        Text(if (spell) T("ls.spellQ") else T("Put the words in order."), style = Type.subheadline, fontWeight = FontWeight.SemiBold, color = Theme.inkSoft)
         Text(q.t(store.lang), style = display(20.sp, FontWeight.Bold), color = Theme.ink)
-        if (!checked) Text(T("Tap the words, or drag them into place."), style = Type.footnote, color = Theme.inkSoft)
-        FlowRow(
+        if (!checked) Text(if (spell) T("Tap the letters, or drag them into place.") else T("Tap the words, or drag them into place."), style = Type.footnote, color = Theme.inkSoft)
+        CourseDirection { FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
@@ -531,8 +574,13 @@ fun OrderView(q: OrderQuestion, enabled: Boolean, judge: (Boolean, String?) -> U
                     }
                 }
             }
-        }
-        FlowRow(
+        } }
+        // the letters joined into the word as it grows
+        if (spell) Text(
+            placed.joinToString("") { q.words[it] }.ifEmpty { " " }, style = display(32.sp, FontWeight.SemiBold), color = Theme.ink,
+            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
+        )
+        CourseDirection { FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
@@ -548,14 +596,17 @@ fun OrderView(q: OrderQuestion, enabled: Boolean, judge: (Boolean, String?) -> U
                     Speaker.say(q.words[i], store.voice, onlyRecorded = true)
                 }
             }
-        }
+        } }
         if (!checked) {
             PrimaryButton(T("Check"), enabled = enabled && pool.isEmpty()) {
                 checked = true
-                val sentence = q.words.joinToString(" ")
+                val space = if (spell) "" else " "
+                val sentence = q.words.joinToString(space)
                 Speaker.say(sentence, store.voice)
-                val said = placed.joinToString(" ") { q.words[it] }
-                judge(said == sentence || said in q.alt, sentence)
+                val said = placed.joinToString(space) { q.words[it] }
+                // two Arabic tiles that differ only in their vowel marks say the same
+                val same = Arabic.has(said) && (listOf(sentence) + q.alt).any { Answers.same(it, said) }
+                judge(said == sentence || said in q.alt || same, sentence)
             }
         }
     }
@@ -568,7 +619,7 @@ fun FrameChoiceView(q: FrameQuestion, context: QuizContext, enabled: Boolean, ju
     var chosen by remember { mutableStateOf<Int?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         q.play?.let { ReplayButton(it, context) }
-        RichText(q.q, style = questionStyle, color = Theme.ink)
+        RichText(q.q, Modifier.courseBlock(), style = questionStyle, color = Theme.ink)
         Text(q.t(store.lang), style = Type.subheadline, color = Theme.inkSoft)
         TwoColumns(q.options.size) { i ->
             PictureOption(context.frame(q.options[i]), pictureState(chosen, i, q.a), enabled = enabled) {
@@ -642,7 +693,7 @@ fun HearView(game: HearGame, enabled: Boolean, judge: (Boolean, String?) -> Unit
             Speaker.say(game.say, store.voice)
         }
         if (chosen != null) {
-            RichText(game.say, style = display(20.sp, FontWeight.Bold), color = Theme.ink)
+            RichText(game.say, Modifier.courseBlock(), style = display(20.sp, FontWeight.Bold), color = Theme.ink)
             Text(game.t(store.lang), style = Type.subheadline, color = Theme.inkSoft)
         }
         TwoColumns(game.options.size) { i ->
@@ -686,7 +737,7 @@ fun MatchView(game: MatchGame, enabled: Boolean, judge: (Boolean, String?) -> Un
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text(T("Tap a word, then its picture"), style = Type.subheadline, fontWeight = FontWeight.SemiBold, color = Theme.inkSoft)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        CourseDirection { FlowRow(Modifier.courseBlock(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (i in words) {
                 val done = i in matched
                 Box(
@@ -704,7 +755,7 @@ fun MatchView(game: MatchGame, enabled: Boolean, judge: (Boolean, String?) -> Un
                     RichText(game.pairs[i].text, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold), color = Theme.ink)
                 }
             }
-        }
+        } }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val columns = maxOf(1, ((maxWidth + 10.dp) / (100.dp + 10.dp)).toInt())
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
