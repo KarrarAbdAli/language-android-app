@@ -397,7 +397,7 @@ private fun Overview(exam: Exam, once: Boolean, setOnce: (Boolean) -> Unit, star
         Text(T("xm.full", all), style = Type.subheadline, color = Theme.ink)
     }
     if (exam.knownScale != null) {
-        Text(T("xm.scoreNote"), style = Type.subheadline, color = Theme.inkSoft)
+        Text(T(if (exam.tcf) "xm.levelNote" else "xm.scoreNote"), style = Type.subheadline, color = Theme.inkSoft)
     }
     if (exam.official) {
         exam.name?.let { Text(it, style = Type.headline, color = Theme.inkSoft) }
