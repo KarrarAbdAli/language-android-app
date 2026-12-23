@@ -114,6 +114,10 @@ fun ScriptPlayer(
 ) {
     var playing by remember(key) { mutableStateOf(false) }
     var waitLeft by remember(key) { mutableStateOf<Int?>(null) }
+    // a long pause (three minutes to read, DALF C1) may be cut short once the learner is ready
+    var long by remember(key) { mutableStateOf(false) }
+    var skip by remember(key) { mutableStateOf(false) }
+    val store = LocalCourseStore.current
     var job by remember(key) { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
     val locked = listen.once && key in listen.started && !playing
@@ -132,7 +136,11 @@ fun ScriptPlayer(
                     val wait = line.wait
                     val say = line.say
                     if (wait != null) {
+                        if (line.sound == true && Speaker.signal(store.asset("assets/chime.mp3"))) continue
+                        long = wait >= 20
+                        skip = false
                         for (left in wait downTo 1) {
+                            if (skip) break
                             waitLeft = left
                             delay(1000)
                         }
@@ -174,6 +182,9 @@ fun ScriptPlayer(
                     style = Type.footnote, fontWeight = FontWeight.SemiBold, color = Theme.inkSoft,
                 )
             }
+        }
+        if (waitLeft != null && long && !skip) {
+            SecondaryButton(T("xm.skipPause"), Modifier.width(IntrinsicSize.Max)) { skip = true }
         }
         if (note && listen.once && key !in listen.started) {
             Text(T(if (twice) "xm.twiceNote" else "xm.onceNote"), style = Type.footnote, color = Theme.inkSoft)

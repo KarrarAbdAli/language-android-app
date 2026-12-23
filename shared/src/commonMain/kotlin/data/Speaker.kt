@@ -178,6 +178,19 @@ object Speaker {
         return done.await()
     }
 
+    /// Plays a short sound (the signal before a recording) and returns when it has ended (true), or at once
+    /// when it cannot be fetched or is stopped (false).
+    suspend fun signal(url: String): Boolean {
+        stop()
+        val mine = turn
+        val file = RecordingFiles.local(url) ?: return false
+        if (mine != turn) return false
+        val done = CompletableDeferred<Boolean>()
+        waiting = done
+        if (!VoiceOut.play(file, 1.0, 0.0) { said -> if (mine == turn) played(said) }) return false
+        return done.await()
+    }
+
     fun stop() {
         turn += 1
         onWord = null

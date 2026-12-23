@@ -95,11 +95,11 @@ class ProgressStore(course: String = "pl") {
     }
 
     /// `band` and `scale`: a full practice test also keeps its best score on the test's own scale. A
-    /// SIELE-style test (scale "siele") keeps its share of the points only, as the website does: never a band.
+    /// SIELE-style or TCF-style test (scale "siele", "tcf") keeps its share of the points only, as the website does: never a band.
     fun examScore(id: String, score: Double, band: Double? = null, scale: String? = null) {
         val exam = progress.exams[id] ?: ExamProgress(best = 0.0)
         var next = exam.copy(best = maxOf(exam.best, score), last = score, t = now())
-        if (scale == "siele") next = next.copy(band = null, scale = null)
+        if (scale == "siele" || scale == "tcf") next = next.copy(band = null, scale = null)
         else if (band != null) next = next.copy(band = maxOf(exam.band ?: 0.0, band), scale = scale)
         progress = progress.copy(exams = progress.exams + (id to next))
         practised()

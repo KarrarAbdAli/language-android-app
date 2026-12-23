@@ -23,23 +23,36 @@ data class Exam(
     val answers: ExamBank.Answers? = null,
     val rights: ExamBank.Rights? = null,
     /// A full practice test scored on the real test's scale: "ielts" (bands 1 to 9), "toefl" (1 to 6) or
-    /// "siele" (each part 0 to 250 with its own CEFR level; the total has none).
+    /// "siele" (each part 0 to 250 with its own CEFR level; the total has none), or "tcf" (a level a part, no score).
     val scale: String? = null,
     /// The voices of the recordings, by the `who` of each script line.
     val cast: Map<String, ExamVoice>? = null,
+    /// The real exam's pass mark, when it is not our usual 60% (DELF, DALF).
+    val pass: ExamPass? = null,
 ) {
     val official: Boolean get() = kind == ExamBank.Kind.Sample || kind == ExamBank.Kind.Past
     /// The top score of an IELTS-style or TOEFL-style test's scale.
     val top: Double get() = if (scale == "toefl") 6.0 else 9.0
     /// The scale when the app knows how to score it; a test on another scale is shown as a mock without
     /// one, each part with its right answers (docs/api.md, Versions).
-    val knownScale: String? get() = scale?.takeIf { it in listOf("ielts", "toefl", "siele") }
+    val knownScale: String? get() = scale?.takeIf { it in listOf("ielts", "toefl", "siele", "tcf") }
     /// A SIELE-style test: each part scores 0 to 250 and has its own level, from its `cefr` table.
     val siele: Boolean get() = scale == "siele"
+    /// A TCF-style test: each part shows a level only, from its share of right answers or of the top rating.
+    val tcf: Boolean get() = scale == "tcf"
+    /// Every part has a level of its own, from its `cefr` table.
+    val leveled: Boolean get() = siele || tcf
+    /// The most a part of such a test scores: SIELE's 250 points, or 100 percent.
+    val partTop: Int get() = if (tcf) 100 else 250
 
     /// A score as this test writes it: a band "7.0" or "6.5"; on a SIELE-style test "5" or "4.5".
-    fun scoreText(x: Double): String = if (siele) ExamBands.plain(x) else ExamBands.text(x)
+    fun scoreText(x: Double): String = if (leveled) ExamBands.plain(x) else ExamBands.text(x)
 }
+
+/// A pass mark in percent: `total` of all the points, with at least `part` in every part (DELF: 50 of 100
+/// points, at least 5 of 25 in each paper).
+@Serializable
+data class ExamPass(val total: Int, val part: Int)
 
 /// A speaker of an exam's recordings: accent and sex pick a device voice.
 @Serializable
@@ -60,6 +73,8 @@ data class ExamLine(
     val wait: Int? = null,
     /// The exam's own instructions, read by the narrator as on the real recording (played like any line).
     val rubric: Boolean? = null,
+    /// On a pause: the short signal a DELF recording gives before each document (`assets/chime.mp3`).
+    val sound: Boolean? = null,
 )
 
 /// Two-stage adaptive part (TOEFL): with at least `at` of the first stage right, the upper groups follow.
@@ -118,12 +133,12 @@ object ExamBands {
     /// 5 is "5", 4.5 is "4.5": a SIELE-style score or rating, as the website writes it.
     fun plain(x: Double): String = if (x == kotlin.math.floor(x)) x.toLong().toString() else x.toString()
 
-    /// A SIELE-style part's score, 0 to 250: its marked answers and rated tasks as shares (0 to 1) with
+    /// A SIELE-style part's score, 0 to 250 (TCF-style: 0 to 100): its marked answers and rated tasks as shares (0 to 1) with
     /// their weights, rounded down as on the website.
-    fun siele(bits: List<Pair<Double, Double>>): Int {
+    fun siele(bits: List<Pair<Double, Double>>, top: Int): Int {
         val weight = bits.sumOf { it.second }
         if (weight <= 0) return 0
-        return kotlin.math.floor(250 * bits.sumOf { it.first * it.second } / weight + 1e-9).toInt()
+        return kotlin.math.floor(top * bits.sumOf { it.first * it.second } / weight + 1e-9).toInt()
     }
 
     /// About where a score sits on the CEFR: IELTS from its published guide, TOEFL from its 1 to 6 scale.
@@ -172,7 +187,8 @@ data class ExamPart(
     val criteria: List<ExamCriterion>? = null,
     /// Speaking: the cast key whose voice reads each card's question.
     val examiner: String? = null,
-    /// A SIELE-style test: the part's score (0 to 250) to its CEFR level, SIELE's own table, highest first.
+    /// A SIELE-style test: the part's score (0 to 250) to its CEFR level, SIELE's own table, highest first
+    /// (TCF-style: its share, 0 to 100, our own estimate).
     val cefr: List<ExamCefrRow>? = null,
 ) {
     /// A SIELE-style part's level for its score: the first row of `cefr` the score reaches; null is below A1.
