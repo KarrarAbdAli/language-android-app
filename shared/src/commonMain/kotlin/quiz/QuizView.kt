@@ -554,7 +554,8 @@ fun OrderView(q: OrderQuestion, enabled: Boolean, judge: (Boolean, String?) -> U
                 checked = true
                 val sentence = q.words.joinToString(" ")
                 Speaker.say(sentence, store.voice)
-                judge(placed.map { q.words[it] } == q.words, sentence)
+                val said = placed.joinToString(" ") { q.words[it] }
+                judge(said == sentence || said in q.alt, sentence)
             }
         }
     }

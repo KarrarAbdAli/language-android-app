@@ -55,10 +55,12 @@ data class GapQuestion(
     val why: Localized? = null,
 ) : Question
 
-/// Put the words in order. `words` is the right order; shuffle them to ask.
+/// Put the words in order. `words` is the right order; shuffle them to ask. `alt` holds other right
+/// orders of the same words, each a whole sentence.
 @Serializable
 data class OrderQuestion(
     val words: List<String>,
+    val alt: List<String> = emptyList(),
     val t: Localized,
 ) : Question
 
