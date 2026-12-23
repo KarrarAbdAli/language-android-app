@@ -28,7 +28,14 @@ data class Course(
     /// Numbers said in front of scene words, from 1.
     val numbers: List<String>,
     val levels: List<CourseLevel>,
-)
+) {
+    /// The level to open for a learner who last chose [wanted]: a course still being written may have nothing there yet,
+    /// so the nearest level below it that has lessons.
+    fun openLevel(wanted: Level): Level {
+        val at = levels.indexOfFirst { it.id == wanted }.coerceAtLeast(0)
+        return (levels.take(at + 1).lastOrNull { it.started } ?: levels.firstOrNull { it.started })?.id ?: wanted
+    }
+}
 
 @Serializable
 data class CourseLevel(
@@ -45,7 +52,10 @@ data class CourseLevel(
     val words: List<WordListEntry>,
     /// Different words in the lists and on the scenes.
     val wordCount: Int? = null,
-)
+) {
+    /// Something of the level can be opened (a level still being written only has its plan).
+    val started: Boolean get() = words.isNotEmpty() || vocabulary.any { it.open }
+}
 
 /// A picture scene or the alphabet. Open means `units/<id>.json` exists; a closed entry is planned.
 @Serializable

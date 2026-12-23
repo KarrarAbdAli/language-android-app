@@ -150,6 +150,9 @@ class CourseStore {
             // a base language the course is not ready for falls back to the first it is ready for
             val ok = languages(code)
             if (ok.isNotEmpty() && ok.none { it.code == lang }) lang = ok.first().code
+            // the learner's own choice stays saved when this course has nothing at that level yet
+            val wanted = Level.from(settings.getStringOrNull("level")) ?: Level.A1
+            levelValue = this.course?.openLevel(wanted) ?: wanted
             assetBase = resolveUrl(api.manifestURL, manifest!!.assetBase)
             loadInterface()
             // the recordings are a bonus: without them every line uses the device's voice
