@@ -167,6 +167,9 @@ fun UnitGrammarView(scene: SceneUnit) {
             "numbers" -> Counting(store.course?.numbers ?: emptyList(), store.lang).questions(nouns)
             "gender" -> GenderLab.questions(scene)
             "der-die-das" -> DerDieDasLab.questions(scene, store.course?.art)
+            "a-an" -> ArticleLab.questions(scene)
+            "el-la" -> ElLaLab.questions(scene)
+            "le-la" -> LeLaLab.questions(scene)
             else -> WhatIsLab.questions(scene)
         }
         quiz = QuizModel(questions)
@@ -190,6 +193,9 @@ fun UnitGrammarView(scene: SceneUnit) {
                 "numbers" -> CountingLab(scene, nouns, ::practice)
                 "gender" -> GenderLab(scene, ::practice)
                 "der-die-das" -> DerDieDasLab(scene, ::practice)
+                "a-an" -> ArticleLab(scene, ::practice)
+                "el-la" -> ElLaLab(scene, ::practice)
+                "le-la" -> LeLaLab(scene, ::practice)
                 else -> WhatIsLab(scene, ::practice)
             }
         }
@@ -610,7 +616,7 @@ fun WhatIsLab(scene: SceneUnit, practice: () -> Unit) {
 
 /// Picture words in columns of at least 140 dp, as the iOS adaptive grid (not lazy: it sits in a scroll).
 @Composable
-private fun PictureWordGrid(items: List<SceneItem>, cell: @Composable (SceneItem) -> Unit) {
+internal fun PictureWordGrid(items: List<SceneItem>, cell: @Composable (SceneItem) -> Unit) {
     BoxWithConstraints {
         val columns = maxOf(1, ((maxWidth + 10.dp) / (140.dp + 10.dp)).toInt())
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
