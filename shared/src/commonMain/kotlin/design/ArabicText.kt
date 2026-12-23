@@ -49,6 +49,7 @@ import com.karrarabdali.languages.data.LocalCourseStore
 import com.karrarabdali.languages.data.T
 import com.karrarabdali.languages.models.Arabic
 import com.karrarabdali.languages.models.Level
+import com.karrarabdali.languages.models.Markup
 import com.karrarabdali.languages.resources.Res
 import com.karrarabdali.languages.resources.langjoy_naskh
 import com.karrarabdali.languages.resources.langjoy_naskh_plain
@@ -91,23 +92,32 @@ object ScriptChoice {
         get() = romValue
         set(value) { romValue = value; settings.putString("script.rom", value) }
 
-    /// Automatic: the marks up to B1, as real books leave them out later, and Latin letters at A1 only.
-    fun showsMarks(level: Level): Boolean = if (marks == "auto") level < Level.B2 else marks == "on"
+    /// Automatic: no marks from B2 on in `real` texts (a story, a dialogue, a task, an exam), as real books leave them
+    /// out, and marks everywhere else. Latin letters at A1 only.
+    fun showsMarks(level: Level, real: Boolean): Boolean = if (marks == "auto") !real || level < Level.B2 else marks == "on"
     fun showsRom(level: Level): Boolean = if (rom == "auto") level == Level.A1 else rom == "on"
 }
 
 /// The course's script for the content, at a level. Once at the top of the app, and again on a page of its own level.
 @Composable
-fun CourseScript(level: Level, content: @Composable () -> Unit) {
+fun CourseScript(level: Level, real: Boolean = false, content: @Composable () -> Unit) {
     val arabic = LocalCourseStore.current.course?.marks == true
-    val script = if (!arabic) Script() else Script(true, ScriptChoice.showsMarks(level), ScriptChoice.showsRom(level), naskh(Res.font.langjoy_naskh), naskh(Res.font.langjoy_naskh_plain))
+    val script = if (!arabic) Script() else Script(true, ScriptChoice.showsMarks(level, real), ScriptChoice.showsRom(level), naskh(Res.font.langjoy_naskh), naskh(Res.font.langjoy_naskh_plain))
     CompositionLocalProvider(LocalScript provides script, content = content)
 }
 
-/// Every sign shown, whatever the learner chose: the alphabet page, a tapped word.
+/// Every sign shown, whatever the learner chose: the alphabet page, a tapped word, key words, explanations.
 @Composable
 fun AllMarks(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalScript provides LocalScript.current.copy(marks = true), content = content)
+}
+
+/// Every sign shown when the texts to choose from look the same without them.
+@Composable
+fun MarksWhenAlike(texts: List<String>, always: Boolean = false, content: @Composable () -> Unit) {
+    val script = LocalScript.current
+    val shown = script.marks || always || (script.arabic && Arabic.alikeWithoutMarks(texts.map(Markup::plain)))
+    CompositionLocalProvider(LocalScript provides script.copy(marks = shown), content = content)
 }
 
 /// Our own copy of Noto Naskh Arabic (composeResources/files/OFL.txt): one variable font, 400 to 700, with each

@@ -92,6 +92,12 @@ object Arabic {
         }
     }
 
+    /// Two of these texts differ only in their vowel marks (كَتَبَ, كُتِبَ): without them they look the same.
+    fun alikeWithoutMarks(texts: List<String>): Boolean {
+        val words = texts.filter(::has).toSet()
+        return words.map(::bare).toSet().size < words.size
+    }
+
     /// Nearly right letters as one: any alif for أ إ آ, ه for ة, ي for ى, as people type them every day.
     fun plainLetters(text: String): String = buildString {
         for (c in bare(text)) {

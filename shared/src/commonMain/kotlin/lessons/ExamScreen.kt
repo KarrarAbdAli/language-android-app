@@ -64,7 +64,7 @@ fun ExamScreen(entry: ExamEntry) {
     Column(Modifier.fillMaxSize()) {
         ScreenBar(entry.title(store.lang))
         Box(Modifier.weight(1f)) {
-            AsyncContent(entry.id, load = { store.exam(entry.id) }) { exam -> CourseScript(exam.level) { ExamBody(exam) } }
+            AsyncContent(entry.id, load = { store.exam(entry.id) }) { exam -> CourseScript(exam.level, real = true) { ExamBody(exam) } }
         }
     }
 }
@@ -842,7 +842,7 @@ fun ExamTaskView(task: ExamTask, number: Int, chosen: Int?, choose: (Int) -> Uni
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             ) {
                 Icon(symbol(if (on) "largecircle.fill.circle" else "circle"), null, tint = if (on) Theme.accent else Theme.inkSoft, modifier = Modifier.size(22.dp))
-                RichText(option, Modifier.weight(1f))
+                Box(Modifier.weight(1f)) { MarksWhenAlike(task.opts) { RichText(option) } }
             }
         }
     } }

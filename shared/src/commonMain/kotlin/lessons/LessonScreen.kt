@@ -66,7 +66,7 @@ fun LessonScreen(link: LessonLink) {
         ScreenBar(link.title)
         Box(Modifier.weight(1f)) {
             AsyncContent(link.id, load = { store.lesson(link.id) }) { lesson ->
-                CourseScript(lesson.level) { when (lesson) {
+                CourseScript(lesson.level, real = lesson !is GrammarLesson) { when (lesson) {
                     is ListeningLesson -> ListeningScreen(lesson)
                     is ReadingLesson -> ReadingScreen(lesson)
                     is SpeakingLesson -> SpeakingScreen(lesson)
@@ -89,7 +89,7 @@ enum class LessonStep(val rawValue: String) {
 
 /// A list of words and phrases with their meaning; tap to hear.
 @Composable
-fun GlossList(words: List<Gloss>) {
+fun GlossList(words: List<Gloss>) = AllMarks {
     val store = LocalCourseStore.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (word in words) {

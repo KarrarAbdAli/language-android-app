@@ -210,7 +210,11 @@ fun SpeakingScreen(lesson: SpeakingLesson) {
                 }
                 when (model.phase) {
                     TalkModel.Phase.Partner -> StatusLine(T("{name} is speaking…", mapOf("name" to current.partner.name)), "ellipsis.bubble.fill")
-                    TalkModel.Phase.Choosing -> Choices(lesson, model, translations, woman, ops::pick)
+                    TalkModel.Phase.Choosing -> {
+                        // a reply that is wrong only in its ending can only be told by its marks
+                        val replies = lesson.talk(model.guest).steps[model.step].options
+                        MarksWhenAlike(replies.map { it.text(woman) }, always = replies.any { it.form == true }) { Choices(lesson, model, translations, woman, ops::pick) }
+                    }
                     TalkModel.Phase.YourTurn -> {
                         val turn = model.said.lastOrNull()
                         if (turn != null && turn.mine) {
@@ -283,7 +287,7 @@ private fun Choices(lesson: SpeakingLesson, model: TalkModel, translations: Bool
                 modifier = Modifier.fillMaxWidth().background(Theme.tintSun, RoundedCornerShape(14.dp)).padding(12.dp),
             ) {
                 Icon(symbol("lightbulb.fill"), null, tint = Theme.sun, modifier = Modifier.size(18.dp))
-                RichText(why, style = Type.subheadline, color = Theme.ink)
+                AllMarks { RichText(why, style = Type.subheadline, color = Theme.ink) }
             }
         }
     }

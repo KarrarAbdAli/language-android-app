@@ -120,7 +120,7 @@ private fun why(question: Question, lang: String): String? = when (question) {
 
 /// Right or not, the right answer and why, and Continue.
 @Composable
-fun Feedback(result: QuizModel.Result, answer: String?, why: String?, next: () -> Unit) {
+fun Feedback(result: QuizModel.Result, answer: String?, why: String?, next: () -> Unit) = AllMarks {
     val right = result == QuizModel.Result.Right
     Column(
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -184,8 +184,9 @@ fun QuestionView(question: Question, context: QuizContext, enabled: Boolean = tr
         is OrderQuestion -> OrderView(question, enabled, once)
         is TrueFalseQuestion -> TrueFalseView(question, context, enabled, once)
         is FrameQuestion -> FrameChoiceView(question, context, enabled, once)
-        is MatchGame -> MatchView(question, enabled, once)
-        is SortGame -> SortView(question, enabled, once)
+        is MatchGame -> MarksWhenAlike(question.pairs.map { it.text }) { MatchView(question, enabled, once) }
+        // sorted by a vowel mark (ـَ or ـُ): the marks show on the groups and on the words
+        is SortGame -> MarksWhenAlike(question.bins.map { it.w }, always = Arabic.alikeWithoutMarks(question.items.map { Markup.plain(it.text) })) { SortView(question, enabled, once) }
         is HearGame -> HearView(question, enabled, once)
     }
 }
@@ -291,7 +292,7 @@ fun ChoiceView(q: ChoiceQuestion, context: QuizContext, enabled: Boolean, judge:
         } else {
             Text(q.t(store.lang), style = Type.subheadline, color = Theme.inkSoft)
         }
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        MarksWhenAlike(q.options) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             q.options.forEachIndexed { i, option ->
                 DirectionOf(option) {
                     OptionButton(optionState(chosen, i, q.a), enabled = enabled, action = {
@@ -303,7 +304,7 @@ fun ChoiceView(q: ChoiceQuestion, context: QuizContext, enabled: Boolean, judge:
                     }
                 }
             }
-        }
+        } }
     }
 }
 

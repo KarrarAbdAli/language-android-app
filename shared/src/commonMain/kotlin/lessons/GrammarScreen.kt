@@ -136,7 +136,7 @@ fun ExampleRow(example: GrammarExample, rules: CourseRules?, show: () -> Unit) {
             Icon(symbol(if (why) "chevron.up" else "questionmark.circle"), null, tint = Theme.violet, modifier = Modifier.size(16.dp))
             Text(if (why) T("Hide why") else T("Why?"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Theme.violet)
         }
-        AnimatedVisibility(why) {
+        AnimatedVisibility(why) { AllMarks {
             Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth().background(Theme.tintViolet, RoundedCornerShape(14.dp)).padding(12.dp),
@@ -153,7 +153,7 @@ fun ExampleRow(example: GrammarExample, rules: CourseRules?, show: () -> Unit) {
                     }
                 }
             }
-        }
+        } }
     }
 }
 

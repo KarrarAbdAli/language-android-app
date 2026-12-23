@@ -616,7 +616,7 @@ fun ExamItemRow(
             }
             // a short word with its own letter (A: an, B: für) is shown in full too: only bare letters stay compact
             opts != null && opts.any { it.text.length > 3 || (it.text.isNotEmpty() && it.text != it.k) } -> {
-                for (o in opts) {
+                for (o in opts) MarksWhenAlike(opts.map { it.text }) {
                     val on = isOn(o.k)
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
